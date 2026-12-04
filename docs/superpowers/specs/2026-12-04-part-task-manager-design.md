@@ -2,7 +2,7 @@
 
 > 작성일: 2026-12-04
 > 상태: 사용자 승인 대기 → 승인 후 구현 계획(writing-plans) 단계로 전환
-> 참고 문서: `../../../../part_task_management_spec.md` (이전 브레인스토밍 기준 문서 — 본 스펙이 이를 대체함)
+> 참고 문서: `/Users/kiyoungkim/Documents/AIS/part_task_management_spec.md` (이전 브레인스토밍 기준 문서 — 본 스펙이 이를 대체함)
 
 ---
 

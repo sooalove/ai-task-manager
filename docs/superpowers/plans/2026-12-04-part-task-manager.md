@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 프로젝트 루트는 `/Users/kiyoungkim/Documents/AIS/part-task-manager` (git 저장소 초기화됨). 모든 경로는 이 루트 기준.
+- 프로젝트 루트는 `/Users/kiyoungkim/dev/part-task-manager` (git 저장소 초기화됨; 2026-12-04 iCloud 파일 퇴거 문제로 ~/Documents/AIS에서 이동). 모든 경로는 이 루트 기준.
 - 모든 날짜는 `'yyyy-MM-dd'` 문자열(ISO). 문자열 비교(`a <= b`)가 날짜 비교와 동치임을 활용한다.
 - 모든 UI 문구는 한국어.
 - 파생값(상위 롤업, 지연 임박, 공수 편차)은 절대 저장하지 않는다 — 조회 시점 계산만.
