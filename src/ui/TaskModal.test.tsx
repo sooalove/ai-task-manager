@@ -1,4 +1,4 @@
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { beforeEach, afterEach, describe, expect, it } from 'vitest'
 import { makeSeed } from '../data/seed'
 import { useAppStore } from '../store/useAppStore'
@@ -43,11 +43,11 @@ describe('TaskModal', () => {
     expect(inputs.length).toBeGreaterThan(0)
   })
 
-  it('하위 TASK는 상위 TASK의 주기를 상속', () => {
+  it('하위 TASK는 상위 TASK의 주기를 상종', () => {
     const store = useAppStore.getState()
 
-    // 상위 TASK 생성 (WEEKLY cycle)
-    const createResult = store.createTask({
+    // Step 1: 상위 TASK 생성 (WEEKLY cycle)
+    const r = store.createTask({
       title: '주간 상위',
       description: '',
       prerequisites: '',
@@ -59,16 +59,13 @@ describe('TaskModal', () => {
       progress: 0,
       checklist: [],
     })
+    expect(r.ok).toBe(true)
 
-    if (!createResult.ok) throw new Error(createResult.error)
-
-    // 현재 상태에서 부모 TASK 획득
+    // Step 2: 하위 TASK 생성 모달 렌더
     const freshState = useAppStore.getState()
-    const parentTask = freshState.data.tasks.find((t) => t.title === '주간 상위')!
-    const parentTaskId = parentTask.id
+    const parentTaskId = freshState.data.tasks.find((t) => t.title === '주간 상위')!.id
 
-    // 하위 TASK 생성 모달 렌더
-    const { container } = render(
+    render(
       <TaskModal
         state={{ mode: 'create', parentTaskId }}
         onClose={() => {}}
@@ -76,16 +73,30 @@ describe('TaskModal', () => {
       />,
     )
 
-    // 하위 TASK 생성 시 업무 주기 select가 없어야 함 (상위 주기 상속)
-    const cycleLabels = Array.from(container.querySelectorAll('label')).filter(
-      (label) => label.textContent?.includes('업무 주기'),
-    )
-    expect(cycleLabels.length).toBe(0)
+    // Step 3: 제목 입력
+    const titleInput = screen.getByLabelText(/^제목/) as HTMLInputElement
+    fireEvent.change(titleInput, { target: { value: '하위 작업' } })
+    expect(titleInput.value).toBe('하위 작업')
 
-    // 모달 UI 확인: 담당자 필수 표시
-    const assigneeText = Array.from(container.querySelectorAll('label'))
-      .map((l) => l.textContent)
-      .find((t) => t?.includes('담당자') && t?.includes('필수'))
-    expect(assigneeText).toBeTruthy()
+    // Step 4: 담당자 선택 (필수)
+    const member = freshState.data.members.find(
+      (m) => m.partId === freshState.data.currentPartId,
+    )
+    expect(member).toBeDefined()
+
+    const assigneeSelect = screen.getByLabelText(/담당자.*필수/) as HTMLSelectElement
+    fireEvent.change(assigneeSelect, { target: { value: member!.id } })
+    expect(assigneeSelect.value).toBe(member!.id)
+
+    // Step 5: 저장 버튼 클릭
+    const saveButton = screen.getByText('저장')
+    fireEvent.click(saveButton)
+
+    // Step 6: 생성된 하위 TASK 검증
+    const updatedState = useAppStore.getState()
+    const child = updatedState.data.tasks.find((t) => t.parentTaskId === parentTaskId)
+    expect(child).toBeDefined()
+    expect(child!.cycleType).toBe('WEEKLY')
+    expect(child!.title).toBe('하위 작업')
   })
 })
