@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { partData, useAppStore } from './store/useAppStore'
 import { MyDashboard } from './ui/screens/MyDashboard'
 import { PartOverview } from './ui/screens/PartOverview'
+import { TemplatesScreen } from './ui/screens/TemplatesScreen'
 
 const NAV = [
   ['my', '내 일정'],
@@ -74,7 +75,7 @@ export default function App() {
       <main className="p-4">
         {screen === 'my' && <MyDashboard />}
         {screen === 'part' && <PartOverview />}
-        {screen === 'templates' && <Placeholder name="템플릿" />}
+        {screen === 'templates' && <TemplatesScreen />}
         {screen === 'settings' && <Placeholder name="설정" />}
       </main>
     </div>
