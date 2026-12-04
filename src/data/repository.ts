@@ -1,0 +1,50 @@
+import type {
+  CapacityOverride, ID, Member, Part, PartSettings, Task, TaskTemplate,
+} from '../types'
+import { CYCLE_TYPES } from '../types'
+
+export const SCHEMA_VERSION = 1
+
+export interface AppData {
+  schemaVersion: number
+  parts: Part[]
+  members: Member[]
+  tasks: Task[]
+  templates: TaskTemplate[]
+  capacityOverrides: CapacityOverride[]
+  settings: PartSettings[]
+  currentPartId?: ID
+  currentMemberId?: ID
+}
+
+export function defaultSettings(partId: ID): PartSettings {
+  return {
+    partId,
+    standardDailyHours: 8,
+    overloadThresholdHours: 8,
+    idleThresholdHours: 5,
+    workingWeekdays: [1, 2, 3, 4, 5],
+    holidays: [],
+    hourUnit: 0.5,
+    varianceThresholdRatio: 0.3,
+    dueSoonDays: 1,
+    progressLagEnabled: true,
+    enabledCycleTypes: [...CYCLE_TYPES],
+    cycleGenerationMode: 'MANUAL',
+  }
+}
+
+export function emptyData(): AppData {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    parts: [], members: [], tasks: [], templates: [],
+    capacityOverrides: [], settings: [],
+  }
+}
+
+export class CorruptDataError extends Error {}
+
+export interface Repository {
+  load(): AppData | null
+  save(data: AppData): void
+}
