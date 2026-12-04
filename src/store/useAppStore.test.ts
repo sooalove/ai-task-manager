@@ -204,4 +204,30 @@ describe('useAppStore', () => {
     store.getState().addPart('테스트 파트 2')
     expect(repo.saves).toBeGreaterThan(0)
   })
+
+  it('updateTask: description·prerequisites를 비우면 실제로 지워지고, 키 미포함 시엔 유지된다', () => {
+    const { store } = freshStore()
+    const r1 = store.getState().createTask(mkInput({
+      title: '대상', description: '설명', prerequisites: '필요',
+    }))
+    if (!r1.ok) throw new Error()
+    const r2 = store.getState().createTask(mkInput({
+      title: '대상2', description: '유지되어야 할 설명',
+    }))
+    if (!r2.ok) throw new Error()
+
+    // 키 미포함 patch는 기존 description을 건드리지 않는다
+    const keepRes = store.getState().updateTask(r2.id, { title: '새 제목' })
+    expect(keepRes).toMatchObject({ ok: true })
+    const kept = store.getState().data.tasks.find((t) => t.id === r2.id)!
+    expect(kept.title).toBe('새 제목')
+    expect(kept.description).toBe('유지되어야 할 설명')
+
+    // description/prerequisites를 명시적으로 undefined로 patch하면 실제로 지워진다
+    const clearRes = store.getState().updateTask(r1.id, { description: undefined, prerequisites: undefined })
+    expect(clearRes).toMatchObject({ ok: true })
+    const cleared = store.getState().data.tasks.find((t) => t.id === r1.id)!
+    expect(cleared.description).toBeUndefined()
+    expect(cleared.prerequisites).toBeUndefined()
+  })
 })

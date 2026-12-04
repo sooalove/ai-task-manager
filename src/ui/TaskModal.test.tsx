@@ -1,5 +1,5 @@
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
-import { beforeEach, afterEach, describe, expect, it } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from '../data/seed'
 import { useAppStore } from '../store/useAppStore'
 import { TaskModal } from './TaskModal'
@@ -11,6 +11,7 @@ describe('TaskModal', () => {
 
   afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
   })
 
   it('대상 전환 시 리마운트하여 폼 필드를 초기화', () => {
@@ -88,6 +89,11 @@ describe('TaskModal', () => {
     fireEvent.change(assigneeSelect, { target: { value: member!.id } })
     expect(assigneeSelect.value).toBe(member!.id)
 
+    // 날짜 기본값(실제 오늘)이 주말로 떨어져 영업일 0일 경고가 끼어드는 것을 막기 위해
+    // 평일 구간을 명시적으로 지정 (스펙 엣지 #2 경고와 무관한 테스트)
+    fireEvent.change(screen.getByLabelText(/시작일/), { target: { value: '2026-12-07' } })
+    fireEvent.change(screen.getByLabelText(/마감일/), { target: { value: '2026-12-11' } })
+
     // Step 5: 저장 버튼 클릭
     const saveButton = screen.getByText('저장')
     fireEvent.click(saveButton)
@@ -98,5 +104,38 @@ describe('TaskModal', () => {
     expect(child).toBeDefined()
     expect(child!.cycleType).toBe('WEEKLY')
     expect(child!.title).toBe('하위 작업')
+  })
+
+  it('기간 내 영업일 0일(토~일)이면 저장 시 경고하고, 취소하면 저장되지 않는다 (스펙 엣지 #2)', () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+
+    render(
+      <TaskModal
+        state={{ mode: 'create' }}
+        onClose={() => {}}
+        onSwitch={() => {}}
+      />,
+    )
+
+    const titleInput = screen.getByLabelText(/^제목/) as HTMLInputElement
+    fireEvent.change(titleInput, { target: { value: '주말 작업' } })
+
+    const startInput = screen.getByLabelText(/시작일/) as HTMLInputElement
+    const endInput = screen.getByLabelText(/마감일/) as HTMLInputElement
+    fireEvent.change(startInput, { target: { value: '2026-12-12' } }) // 토
+    fireEvent.change(endInput, { target: { value: '2026-12-13' } }) // 일
+
+    const before = useAppStore.getState().data.tasks.length
+
+    const saveButton = screen.getByText('저장')
+    fireEvent.click(saveButton)
+
+    expect(confirmSpy).toHaveBeenCalled()
+    expect(useAppStore.getState().data.tasks.length).toBe(before)
+
+    confirmSpy.mockReturnValue(true)
+    fireEvent.click(saveButton)
+
+    expect(useAppStore.getState().data.tasks.length).toBe(before + 1)
   })
 })

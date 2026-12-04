@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { ChecklistItem, CycleType, ID } from '../types'
 import { CYCLE_TYPES } from '../types'
+import { countWorkingDays } from '../domain/dates'
 import { buildTaskViews } from '../domain/progress'
 import { partData, useAppStore, type TaskInput } from '../store/useAppStore'
 import { Badge } from './components/Badge'
@@ -49,6 +50,9 @@ function TaskModalInner({ state, onClose, onSwitch }: {
   const enabledCycles = CYCLE_TYPES.filter((c) => settings.enabledCycleTypes.includes(c))
 
   const save = () => {
+    if (!isParent && countWorkingDays(startDate, endDate, settings) === 0) {
+      if (!window.confirm('기간 내 영업일이 0일입니다. 부하는 시작일 하루에 집중 배분됩니다. 저장할까요?')) return
+    }
     const input: Partial<TaskInput> = {
       title, description: description || undefined, prerequisites: prerequisites || undefined,
       cycleType, assigneeId: assigneeId || undefined,

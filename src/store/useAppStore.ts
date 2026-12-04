@@ -214,8 +214,8 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         if (!prev) return { ok: false, error: 'TASK를 찾을 수 없습니다.' }
         const merged: TaskInput = {
           title: patch.title ?? prev.title,
-          description: patch.description ?? prev.description,
-          prerequisites: patch.prerequisites ?? prev.prerequisites,
+          description: 'description' in patch ? patch.description : prev.description,
+          prerequisites: 'prerequisites' in patch ? patch.prerequisites : prev.prerequisites,
           cycleType: patch.cycleType ?? prev.cycleType,
           assigneeId: 'assigneeId' in patch ? patch.assigneeId : prev.assigneeId,
           startDate: patch.startDate ?? prev.startDate,
