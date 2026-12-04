@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AppData, Repository } from '../data/repository'
+import { CorruptDataError, emptyData } from '../data/repository'
 import { buildTaskViews } from '../domain/progress'
 import { createAppStore, type TaskInput } from './useAppStore'
 
@@ -138,5 +139,69 @@ describe('useAppStore', () => {
     const d = store.getState().data
     expect(d.currentPartId).toBe(crm.id)
     expect(d.members.find((m) => m.id === d.currentMemberId)?.name).toBe('이팀장')
+  })
+
+  it('removeMember 후 미배정 하위 TASK 편집 가능 (스펙 엣지 #6 recovery)', () => {
+    const { store } = freshStore()
+    // 상위 TASK 생성
+    const parentRes = store.getState().createTask(mkInput({ title: '상위 작업' }))
+    if (!parentRes.ok) throw new Error()
+    const parentId = parentRes.id
+    // 하위 TASK 생성 (담당자 지정)
+    const d = store.getState().data
+    const assignee = d.members.find((m) => m.name === '최사원')!
+    const childRes = store.getState().createTask(mkInput({
+      title: '하위 작업',
+      parentTaskId: parentId,
+      assigneeId: assignee.id,
+    }))
+    if (!childRes.ok) throw new Error()
+    const childId = childRes.id
+    // removeMember 실행 (할당된 담당자 제거)
+    store.getState().removeMember(assignee.id)
+    // 미배정된 하위 TASK 편집 → 성공해야 함
+    const updateRes = store.getState().updateTask(childId, { title: '새 제목' })
+    expect(updateRes).toMatchObject({ ok: true })
+    expect(store.getState().data.tasks.find((t) => t.id === childId)?.title).toBe('새 제목')
+  })
+
+  it('신규 하위 TASK 생성 시 담당자 없으면 거부', () => {
+    const { store } = freshStore()
+    const parentRes = store.getState().createTask(mkInput({ title: '상위 작업' }))
+    if (!parentRes.ok) throw new Error()
+    // 담당자 없이 하위 TASK 생성 시도 → 거부
+    const childRes = store.getState().createTask(mkInput({
+      title: '하위 작업',
+      parentTaskId: parentRes.id,
+      assigneeId: undefined,
+    }))
+    expect(childRes).toMatchObject({ ok: false })
+  })
+
+  it('loadError 경로: CorruptDataError 처리 및 save 가드', () => {
+    class CorruptRepo implements Repository {
+      saves = 0
+      load(): AppData | null {
+        throw new CorruptDataError('broken')
+      }
+      save() { this.saves += 1 }
+    }
+    const repo = new CorruptRepo()
+    const store = createAppStore(repo, TODAY)
+    // 초기 상태: loadError=true, emptyData
+    expect(store.getState().loadError).toBe(true)
+    expect(store.getState().data.parts.length).toBe(0)
+    // addPart 시 save 되지 않음
+    store.getState().addPart('테스트 파트')
+    expect(repo.saves).toBe(0)
+    // importData로 정상 복구
+    const normalStore = createAppStore(new MemoryRepo(), TODAY)
+    const exportedJson = normalStore.getState().exportData()
+    const importRes = store.getState().importData(exportedJson)
+    expect(importRes).toMatchObject({ ok: true })
+    expect(store.getState().loadError).toBe(false)
+    // 이후 addPart는 save됨
+    store.getState().addPart('테스트 파트 2')
+    expect(repo.saves).toBeGreaterThan(0)
   })
 })

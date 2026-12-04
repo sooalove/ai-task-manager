@@ -46,7 +46,6 @@ export function validateTaskInput(input: TaskInput, settings: PartSettings, task
     const parent = tasks.find((t) => t.id === input.parentTaskId)
     if (!parent) return '상위 TASK를 찾을 수 없습니다.'
     if (parent.parentTaskId) return '하위 TASK 아래에는 추가할 수 없습니다 (최대 2단계).'
-    if (!input.assigneeId) return '하위 TASK는 담당자가 필요합니다.'
   }
   return null
 }
@@ -199,6 +198,7 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         if (!d.currentPartId) return { ok: false, error: '파트를 먼저 선택하세요.' }
         const err = validateTaskInput(input, settingsOf(d.currentPartId), d.tasks)
         if (err) return { ok: false, error: err }
+        if (input.parentTaskId && !input.assigneeId) return { ok: false, error: '하위 TASK는 담당자가 필요합니다.' }
         const id = newId()
         const task: Task = {
           id, partId: d.currentPartId, ...input,
