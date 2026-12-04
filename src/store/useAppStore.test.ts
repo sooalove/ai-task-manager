@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest'
+import type { AppData, Repository } from '../data/repository'
+import { buildTaskViews } from '../domain/progress'
+import { createAppStore, type TaskInput } from './useAppStore'
+
+class MemoryRepo implements Repository {
+  data: AppData | null = null
+  load() { return this.data }
+  save(d: AppData) { this.data = d }
+}
+
+const TODAY = '2026-12-09' // 수요일
+
+function freshStore() {
+  const repo = new MemoryRepo()
+  const store = createAppStore(repo, TODAY)
+  return { repo, store }
+}
+
+function mkInput(partial: Partial<TaskInput>): TaskInput {
+  return {
+    title: '새 작업', cycleType: 'SINGLE',
+    startDate: '2026-12-07', endDate: '2026-12-11',
+    estimatedHours: 2, progress: 0, checklist: [],
+    ...partial,
+  }
+}
+
+describe('useAppStore', () => {
+  it('빈 저장소면 시드가 투입되고 저장된다', () => {
+    const { repo, store } = freshStore()
+    const d = store.getState().data
+    expect(d.parts.map((p) => p.name)).toEqual(['데이터파트', 'CRM파트'])
+    expect(repo.data).not.toBeNull()
+  })
+
+  it('createTask 검증: 역순 날짜·단위 위반·깊이 초과를 막는다', () => {
+    const { store } = freshStore()
+    const s = store.getState()
+    expect(s.createTask(mkInput({ startDate: '2026-12-11', endDate: '2026-12-07' }))).toMatchObject({ ok: false })
+    expect(s.createTask(mkInput({ estimatedHours: 0.3 }))).toMatchObject({ ok: false })
+    expect(s.createTask(mkInput({ estimatedHours: 1.7 }))).toMatchObject({ ok: false })
+    const parent = s.createTask(mkInput({ title: '상위' }))
+    if (!parent.ok) throw new Error('상위 생성 실패')
+    const child = store.getState().createTask(mkInput({ title: '하위', parentTaskId: parent.id, assigneeId: 'any' }))
+    if (!child.ok) throw new Error('하위 생성 실패')
+    // 하위의 하위는 거부 (최대 2단계)
+    expect(store.getState().createTask(mkInput({ parentTaskId: child.id, assigneeId: 'any' })))
+      .toMatchObject({ ok: false })
+  })
+
+  it('하위 생성 후 롤업이 뷰에 반영된다', () => {
+    const { store } = freshStore()
+    const parent = store.getState().createTask(mkInput({ title: 'P', estimatedHours: 1 }))
+    if (!parent.ok) throw new Error()
+    store.getState().createTask(mkInput({ title: 'A', parentTaskId: parent.id, assigneeId: 'm', estimatedHours: 2, progress: 100 }))
+    store.getState().createTask(mkInput({ title: 'B', parentTaskId: parent.id, assigneeId: 'm', estimatedHours: 6, progress: 0 }))
+    const view = buildTaskViews(store.getState().data.tasks).find((v) => v.task.id === parent.id)!
+    expect(view.estimatedHours).toBe(8)
+    expect(view.progress).toBe(25)
+  })
+
+  it('체크리스트 전부 삭제 시 마지막 자동 진행률을 수동값으로 승계 (스펙 엣지 #4)', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTask(mkInput({
+      checklist: [
+        { id: 'a', text: '1', done: true },
+        { id: 'b', text: '2', done: false },
+      ],
+    }))
+    if (!r.ok) throw new Error()
+    store.getState().updateTask(r.id, { checklist: [] })
+    const t = store.getState().data.tasks.find((t) => t.id === r.id)!
+    expect(t.progress).toBe(50)
+  })
+
+  it('removeMember: 담당 TASK 미배정 전환 + 연차 삭제 (스펙 엣지 #6)', () => {
+    const { store } = freshStore()
+    const d = store.getState().data
+    const choi = d.members.find((m) => m.name === '최사원')!
+    store.getState().removeMember(choi.id)
+    const after = store.getState().data
+    expect(after.members.some((m) => m.id === choi.id)).toBe(false)
+    expect(after.tasks.some((t) => t.assigneeId === choi.id)).toBe(false)
+    expect(after.capacityOverrides.some((c) => c.memberId === choi.id)).toBe(false)
+  })
+
+  it('generateNextPeriods: 생성 → 같은 기간 재생성은 DUPLICATE (스펙 엣지 #7)', () => {
+    const { store } = freshStore()
+    const tpl = store.getState().data.templates[0]
+    const before = store.getState().data.tasks.length
+    const r1 = store.getState().generateNextPeriods([tpl.id], TODAY)
+    expect(r1[0].result).toBe('CREATED')
+    expect(store.getState().data.tasks.length).toBe(before + 1)
+    const r2 = store.getState().generateNextPeriods([tpl.id], TODAY)
+    expect(r2[0].result).toBe('DUPLICATE')
+    expect(store.getState().data.tasks.length).toBe(before + 1)
+    // 생성된 TASK는 다음 주(2026-W50) 월~금
+    const created = store.getState().data.tasks.find((t) => t.templateId === tpl.id)!
+    expect(created.startDate).toBe('2026-12-14')
+    expect(created.endDate).toBe('2026-12-18')
+  })
+
+  it('completeTask: DONE + actualHours + 체크 일괄 완료, 반복이면 템플릿 갱신 제안', () => {
+    const { store } = freshStore()
+    store.getState().generateNextPeriods([store.getState().data.templates[0].id], TODAY)
+    const gen = store.getState().data.tasks.find((t) => t.templateId)!
+    const offer = store.getState().completeTask(gen.id, 7)
+    expect(offer.canRefineTemplate).toBe(true)
+    const done = store.getState().data.tasks.find((t) => t.id === gen.id)!
+    expect(done.status).toBe('DONE')
+    expect(done.actualHours).toBe(7)
+    expect(done.checklist.every((c) => c.done)).toBe(true)
+    // 갱신 실행 → 템플릿 공수가 실제값으로
+    store.getState().refineTemplateFrom(gen.id)
+    expect(store.getState().data.templates[0].estimatedHours).toBe(7)
+  })
+
+  it('SINGLE TASK 완료는 템플릿 제안 없음', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTask(mkInput({}))
+    if (!r.ok) throw new Error()
+    expect(store.getState().completeTask(r.id).canRefineTemplate).toBe(false)
+  })
+
+  it('export → import round-trip', () => {
+    const { store } = freshStore()
+    const json = store.getState().exportData()
+    const r = store.getState().importData(json)
+    expect(r).toMatchObject({ ok: true })
+    expect(store.getState().importData('깨진 텍스트')).toMatchObject({ ok: false })
+  })
+
+  it('switchPart: 파트 전환 시 그 파트 첫 구성원이 현재 사용자', () => {
+    const { store } = freshStore()
+    const crm = store.getState().data.parts.find((p) => p.name === 'CRM파트')!
+    store.getState().switchPart(crm.id)
+    const d = store.getState().data
+    expect(d.currentPartId).toBe(crm.id)
+    expect(d.members.find((m) => m.id === d.currentMemberId)?.name).toBe('이팀장')
+  })
+})

@@ -1,0 +1,404 @@
+import { format } from 'date-fns'
+import { create } from 'zustand'
+import type { AppData, Repository } from '../data/repository'
+import { CorruptDataError, defaultSettings, emptyData } from '../data/repository'
+import { exportJson, importJson, LocalStorageRepository } from '../data/localStorageRepository'
+import { makeSeed } from '../data/seed'
+import { leafProgress } from '../domain/progress'
+import { instantiateTemplate, nextPeriod, refineTemplate, type Period } from '../domain/recurrence'
+import type {
+  CapacityLabel, ChecklistItem, CycleType, ID, Member,
+  PartSettings, Task, TaskStatus, TaskTemplate,
+} from '../types'
+
+export interface TaskInput {
+  title: string
+  description?: string
+  prerequisites?: string
+  cycleType: CycleType
+  assigneeId?: ID
+  startDate: string
+  endDate: string
+  estimatedHours: number
+  progress: number
+  checklist: ChecklistItem[]
+  parentTaskId?: ID
+}
+
+export type ActionResult = { ok: true } | { ok: false; error: string }
+export type CreateResult = { ok: true; id: ID } | { ok: false; error: string }
+export interface GenResult {
+  templateId: ID
+  title: string
+  result: 'CREATED' | 'DUPLICATE' | 'SKIPPED'
+}
+
+export function validateTaskInput(input: TaskInput, settings: PartSettings, tasks: Task[]): string | null {
+  if (!input.title.trim()) return '제목을 입력하세요.'
+  if (input.startDate > input.endDate) return '시작일이 마감일보다 늦을 수 없습니다.'
+  const unit = settings.hourUnit
+  if (input.estimatedHours < unit) return `예상 공수는 최소 ${unit}h입니다.`
+  if (Math.abs(Math.round(input.estimatedHours / unit) * unit - input.estimatedHours) > 1e-9) {
+    return `예상 공수는 ${unit}h 단위로 입력하세요.`
+  }
+  if (input.progress < 0 || input.progress > 100) return '진행률은 0~100 사이여야 합니다.'
+  if (input.parentTaskId) {
+    const parent = tasks.find((t) => t.id === input.parentTaskId)
+    if (!parent) return '상위 TASK를 찾을 수 없습니다.'
+    if (parent.parentTaskId) return '하위 TASK 아래에는 추가할 수 없습니다 (최대 2단계).'
+    if (!input.assigneeId) return '하위 TASK는 담당자가 필요합니다.'
+  }
+  return null
+}
+
+export function partData(data: AppData) {
+  const partId = data.currentPartId
+  return {
+    part: data.parts.find((p) => p.id === partId),
+    members: data.members.filter((m) => m.partId === partId),
+    tasks: data.tasks.filter((t) => t.partId === partId),
+    templates: data.templates.filter((t) => t.partId === partId),
+    overrides: data.capacityOverrides.filter((c) => c.partId === partId),
+    settings: data.settings.find((s) => s.partId === partId) ?? defaultSettings(partId ?? ''),
+  }
+}
+
+export interface AppStore {
+  data: AppData
+  loadError: boolean
+  resetData(): void
+  addPart(name: string): ID
+  renamePart(id: ID, name: string): void
+  switchPart(id: ID): void
+  switchMember(id: ID | undefined): void
+  addMember(name: string, role: Member['role']): void
+  removeMember(id: ID): void
+  updateSettings(patch: Partial<PartSettings>): void
+  createTask(input: TaskInput): CreateResult
+  updateTask(id: ID, patch: Partial<TaskInput>): ActionResult
+  deleteTask(id: ID): void
+  toggleChecklistItem(taskId: ID, itemId: ID): void
+  setProgress(taskId: ID, progress: number): void
+  setStatus(taskId: ID, status: TaskStatus): void
+  completeTask(taskId: ID, actualHours?: number): { canRefineTemplate: boolean }
+  refineTemplateFrom(taskId: ID): void
+  generateNextPeriods(templateIds: ID[], todayISO: string): GenResult[]
+  setCapacity(memberId: ID, date: string, availableHours: number, label: CapacityLabel): void
+  clearCapacity(memberId: ID, date: string): void
+  saveTemplate(tpl: Omit<TaskTemplate, 'id' | 'partId' | 'updatedAt'> & { id?: ID }): void
+  deleteTemplate(id: ID): void
+  exportData(): string
+  importData(text: string): ActionResult
+}
+
+export function createAppStore(repo: Repository, todayForSeed?: string) {
+  const nowISO = () => new Date().toISOString()
+  const newId = () => crypto.randomUUID()
+  const seedToday = () => todayForSeed ?? format(new Date(), 'yyyy-MM-dd')
+
+  let initial: AppData
+  let initialLoadError = false
+  try {
+    const loaded = repo.load()
+    initial = loaded ?? makeSeed(seedToday())
+    if (!loaded) repo.save(initial)
+  } catch (e) {
+    if (!(e instanceof CorruptDataError)) throw e
+    initial = emptyData()
+    initialLoadError = true
+  }
+
+  return create<AppStore>()((set, get) => {
+    const commit = (next: AppData) => {
+      if (!get().loadError) repo.save(next)
+      set({ data: next })
+    }
+    const settingsOf = (partId: ID): PartSettings =>
+      get().data.settings.find((s) => s.partId === partId) ?? defaultSettings(partId)
+    const mapTask = (id: ID, fn: (t: Task) => Task) => {
+      const d = get().data
+      commit({
+        ...d,
+        tasks: d.tasks.map((t) => (t.id === id ? { ...fn(t), updatedAt: nowISO() } : t)),
+      })
+    }
+
+    return {
+      data: initial,
+      loadError: initialLoadError,
+
+      resetData() {
+        set({ loadError: false })
+        commit(makeSeed(seedToday()))
+      },
+
+      addPart(name) {
+        const id = newId()
+        const d = get().data
+        commit({
+          ...d,
+          parts: [...d.parts, { id, name, createdAt: nowISO() }],
+          settings: [...d.settings, defaultSettings(id)],
+          currentPartId: id,
+          currentMemberId: undefined,
+        })
+        return id
+      },
+
+      renamePart(id, name) {
+        const d = get().data
+        commit({ ...d, parts: d.parts.map((p) => (p.id === id ? { ...p, name } : p)) })
+      },
+
+      switchPart(id) {
+        const d = get().data
+        const first = d.members.find((m) => m.partId === id)
+        commit({ ...d, currentPartId: id, currentMemberId: first?.id })
+      },
+
+      switchMember(id) {
+        commit({ ...get().data, currentMemberId: id })
+      },
+
+      addMember(name, role) {
+        const d = get().data
+        if (!d.currentPartId) return
+        commit({
+          ...d,
+          members: [...d.members, { id: newId(), partId: d.currentPartId, name, role }],
+        })
+      },
+
+      removeMember(id) {
+        const d = get().data
+        commit({
+          ...d,
+          members: d.members.filter((m) => m.id !== id),
+          tasks: d.tasks.map((t) =>
+            t.assigneeId === id ? { ...t, assigneeId: undefined, updatedAt: nowISO() } : t),
+          capacityOverrides: d.capacityOverrides.filter((c) => c.memberId !== id),
+          currentMemberId: d.currentMemberId === id ? undefined : d.currentMemberId,
+        })
+      },
+
+      updateSettings(patch) {
+        const d = get().data
+        if (!d.currentPartId) return
+        const cur = settingsOf(d.currentPartId)
+        commit({
+          ...d,
+          settings: [
+            ...d.settings.filter((s) => s.partId !== d.currentPartId),
+            { ...cur, ...patch, partId: d.currentPartId },
+          ],
+        })
+      },
+
+      createTask(input) {
+        const d = get().data
+        if (!d.currentPartId) return { ok: false, error: '파트를 먼저 선택하세요.' }
+        const err = validateTaskInput(input, settingsOf(d.currentPartId), d.tasks)
+        if (err) return { ok: false, error: err }
+        const id = newId()
+        const task: Task = {
+          id, partId: d.currentPartId, ...input,
+          status: 'TODO', createdAt: nowISO(), updatedAt: nowISO(),
+        }
+        commit({ ...d, tasks: [...d.tasks, task] })
+        return { ok: true, id }
+      },
+
+      updateTask(id, patch) {
+        const d = get().data
+        const prev = d.tasks.find((t) => t.id === id)
+        if (!prev) return { ok: false, error: 'TASK를 찾을 수 없습니다.' }
+        const merged: TaskInput = {
+          title: patch.title ?? prev.title,
+          description: patch.description ?? prev.description,
+          prerequisites: patch.prerequisites ?? prev.prerequisites,
+          cycleType: patch.cycleType ?? prev.cycleType,
+          assigneeId: 'assigneeId' in patch ? patch.assigneeId : prev.assigneeId,
+          startDate: patch.startDate ?? prev.startDate,
+          endDate: patch.endDate ?? prev.endDate,
+          estimatedHours: patch.estimatedHours ?? prev.estimatedHours,
+          progress: patch.progress ?? prev.progress,
+          checklist: patch.checklist ?? prev.checklist,
+          parentTaskId: prev.parentTaskId, // 계층 이동은 1차 미지원
+        }
+        const err = validateTaskInput(merged, settingsOf(prev.partId), d.tasks)
+        if (err) return { ok: false, error: err }
+        // 체크리스트 전부 삭제 → 마지막 자동 진행률을 수동값으로 승계 (스펙 엣지 #4)
+        const progress =
+          prev.checklist.length > 0 && merged.checklist.length === 0
+            ? leafProgress(prev)
+            : merged.progress
+        mapTask(id, (t) => ({ ...t, ...merged, progress }))
+        return { ok: true }
+      },
+
+      deleteTask(id) {
+        const d = get().data
+        commit({ ...d, tasks: d.tasks.filter((t) => t.id !== id && t.parentTaskId !== id) })
+      },
+
+      toggleChecklistItem(taskId, itemId) {
+        mapTask(taskId, (t) => ({
+          ...t,
+          checklist: t.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done } : c)),
+        }))
+      },
+
+      setProgress(taskId, progress) {
+        const t = get().data.tasks.find((x) => x.id === taskId)
+        if (!t || t.checklist.length > 0) return // 체크리스트 TASK는 수동 입력 잠김
+        mapTask(taskId, (x) => ({ ...x, progress: Math.min(100, Math.max(0, progress)) }))
+      },
+
+      setStatus(taskId, status) {
+        // DONE 전환은 completeTask를 쓸 것. 되돌리기는 actualHours 보존 (스펙 엣지 #5)
+        mapTask(taskId, (t) => ({ ...t, status }))
+      },
+
+      completeTask(taskId, actualHours) {
+        const before = get().data.tasks.find((x) => x.id === taskId)
+        if (!before) return { canRefineTemplate: false }
+        mapTask(taskId, (t) => ({
+          ...t,
+          status: 'DONE',
+          progress: 100,
+          actualHours: actualHours ?? t.actualHours,
+          checklist: t.checklist.map((c) => ({ ...c, done: true })),
+        }))
+        const d = get().data
+        const topId = before.parentTaskId ?? before.id
+        const top = d.tasks.find((x) => x.id === topId)
+        if (!top) return { canRefineTemplate: false }
+        const siblings = d.tasks.filter((x) => x.parentTaskId === topId)
+        const allDone = siblings.length === 0
+          ? d.tasks.find((x) => x.id === topId)?.status === 'DONE'
+          : siblings.every((s) => s.status === 'DONE')
+        const canRefineTemplate = Boolean(
+          top.templateId &&
+          top.cycleType !== 'SINGLE' &&
+          allDone &&
+          d.templates.some((tp) => tp.id === top.templateId),
+        )
+        return { canRefineTemplate }
+      },
+
+      refineTemplateFrom(taskId) {
+        const d = get().data
+        const t = d.tasks.find((x) => x.id === taskId)
+        if (!t) return
+        const topId = t.parentTaskId ?? t.id
+        const top = d.tasks.find((x) => x.id === topId)
+        const tpl = d.templates.find((tp) => tp.id === top?.templateId)
+        if (!top || !tpl) return
+        const children = d.tasks.filter((x) => x.parentTaskId === topId)
+        commit({
+          ...d,
+          templates: d.templates.map((tp) =>
+            tp.id === tpl.id ? refineTemplate(tpl, top, children, nowISO()) : tp),
+        })
+      },
+
+      generateNextPeriods(templateIds, todayISO) {
+        let next = get().data
+        const results: GenResult[] = []
+        for (const tplId of templateIds) {
+          const tpl = next.templates.find((t) => t.id === tplId)
+          if (!tpl) {
+            results.push({ templateId: tplId, title: '(삭제됨)', result: 'SKIPPED' })
+            continue
+          }
+          const cal = next.settings.find((s) => s.partId === tpl.partId) ?? defaultSettings(tpl.partId)
+          const period: Period | null =
+            tpl.cycleType === 'ONGOING'
+              ? { start: todayISO, end: todayISO, periodKey: `ONGOING-${todayISO}` }
+              : nextPeriod(tpl.cycleType, todayISO, cal)
+          if (!period) {
+            results.push({ templateId: tplId, title: tpl.title, result: 'SKIPPED' })
+            continue
+          }
+          if (tpl.lastGeneratedPeriodKey === period.periodKey) {
+            results.push({ templateId: tplId, title: tpl.title, result: 'DUPLICATE' })
+            continue
+          }
+          const gen = instantiateTemplate(tpl, period, newId, nowISO())
+          next = {
+            ...next,
+            tasks: [...next.tasks, gen.parent, ...gen.children],
+            templates: next.templates.map((t) =>
+              t.id === tplId ? { ...t, lastGeneratedPeriodKey: period.periodKey } : t),
+          }
+          results.push({ templateId: tplId, title: tpl.title, result: 'CREATED' })
+        }
+        commit(next)
+        return results
+      },
+
+      setCapacity(memberId, date, availableHours, label) {
+        const d = get().data
+        if (!d.currentPartId) return
+        const rest = d.capacityOverrides.filter((c) => !(c.memberId === memberId && c.date === date))
+        commit({
+          ...d,
+          capacityOverrides: [
+            ...rest,
+            { id: newId(), partId: d.currentPartId, memberId, date, availableHours, label },
+          ],
+        })
+      },
+
+      clearCapacity(memberId, date) {
+        const d = get().data
+        commit({
+          ...d,
+          capacityOverrides: d.capacityOverrides.filter(
+            (c) => !(c.memberId === memberId && c.date === date)),
+        })
+      },
+
+      saveTemplate(tpl) {
+        const d = get().data
+        if (!d.currentPartId) return
+        const existing = tpl.id ? d.templates.find((t) => t.id === tpl.id) : undefined
+        const full: TaskTemplate = {
+          ...(existing ?? { id: newId(), partId: d.currentPartId }),
+          ...tpl,
+          id: existing?.id ?? tpl.id ?? newId(),
+          partId: existing?.partId ?? d.currentPartId,
+          updatedAt: nowISO(),
+        }
+        commit({
+          ...d,
+          templates: existing
+            ? d.templates.map((t) => (t.id === full.id ? full : t))
+            : [...d.templates, full],
+        })
+      },
+
+      deleteTemplate(id) {
+        const d = get().data
+        commit({ ...d, templates: d.templates.filter((t) => t.id !== id) })
+      },
+
+      exportData() {
+        return exportJson(get().data)
+      },
+
+      importData(text) {
+        try {
+          const data = importJson(text)
+          set({ loadError: false })
+          commit(data)
+          return { ok: true }
+        } catch {
+          return { ok: false, error: 'JSON 형식이 올바르지 않습니다.' }
+        }
+      },
+    }
+  })
+}
+
+export const useAppStore = createAppStore(new LocalStorageRepository(window.localStorage))
