@@ -3,6 +3,7 @@ import { partData, useAppStore } from './store/useAppStore'
 import { MyDashboard } from './ui/screens/MyDashboard'
 import { PartOverview } from './ui/screens/PartOverview'
 import { TemplatesScreen } from './ui/screens/TemplatesScreen'
+import { SettingsScreen } from './ui/screens/SettingsScreen'
 
 const NAV = [
   ['my', '내 일정'],
@@ -11,11 +12,6 @@ const NAV = [
   ['settings', '설정'],
 ] as const
 type Screen = (typeof NAV)[number][0]
-
-// Task 11~15에서 각각 실제 화면으로 교체되는 임시 자리
-function Placeholder({ name }: { name: string }) {
-  return <p className="text-sm text-gray-500">{name} 화면 준비 중</p>
-}
 
 export default function App() {
   const store = useAppStore()
@@ -76,7 +72,7 @@ export default function App() {
         {screen === 'my' && <MyDashboard />}
         {screen === 'part' && <PartOverview />}
         {screen === 'templates' && <TemplatesScreen />}
-        {screen === 'settings' && <Placeholder name="설정" />}
+        {screen === 'settings' && <SettingsScreen />}
       </main>
     </div>
   )
