@@ -16,7 +16,7 @@ const CYCLE_NAME: Record<CycleType, string> = {
   QUARTERLY: '분기별', SEMI_ANNUAL: '반기별', ANNUAL: '년별', ONGOING: '상시',
 }
 
-export function TaskModal({ state, onClose, onSwitch }: {
+function TaskModalInner({ state, onClose, onSwitch }: {
   state: TaskModalState
   onClose: () => void
   onSwitch: (next: TaskModalState) => void
@@ -25,6 +25,7 @@ export function TaskModal({ state, onClose, onSwitch }: {
   const { tasks, members, settings } = partData(store.data)
   const editing = state.mode === 'edit' ? tasks.find((t) => t.id === state.taskId) : undefined
   const parentTaskId = state.mode === 'create' ? state.parentTaskId : editing?.parentTaskId
+  const parentTask = parentTaskId ? tasks.find((t) => t.id === parentTaskId) : undefined
   const children = editing ? tasks.filter((t) => t.parentTaskId === editing.id) : []
   const isParent = children.length > 0
   const view = useMemo(
@@ -35,7 +36,7 @@ export function TaskModal({ state, onClose, onSwitch }: {
   const [title, setTitle] = useState(editing?.title ?? '')
   const [description, setDescription] = useState(editing?.description ?? '')
   const [prerequisites, setPrerequisites] = useState(editing?.prerequisites ?? '')
-  const [cycleType, setCycleType] = useState<CycleType>(editing?.cycleType ?? 'SINGLE')
+  const [cycleType, setCycleType] = useState<CycleType>(editing?.cycleType ?? parentTask?.cycleType ?? 'SINGLE')
   const [assigneeId, setAssigneeId] = useState(editing?.assigneeId ?? '')
   const [startDate, setStartDate] = useState(editing?.startDate ?? todayISO())
   const [endDate, setEndDate] = useState(editing?.endDate ?? todayISO())
@@ -216,6 +217,15 @@ export function TaskModal({ state, onClose, onSwitch }: {
       </div>
     </Modal>
   )
+}
+
+export function TaskModal(props: {
+  state: TaskModalState
+  onClose: () => void
+  onSwitch: (next: TaskModalState) => void
+}) {
+  const key = props.state.mode === 'edit' ? `edit:${props.state.taskId}` : `create:${props.state.parentTaskId ?? 'root'}`
+  return <TaskModalInner key={key} {...props} />
 }
 
 export function CompleteDialog({ taskId, onClose }: { taskId: ID; onClose: () => void }) {
