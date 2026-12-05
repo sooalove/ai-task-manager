@@ -1,17 +1,17 @@
 import { useState, type DragEvent } from 'react'
 import { addDays, differenceInCalendarDays } from 'date-fns'
-import { toDate, toISO } from '../../domain/dates'
 import type { ID } from '../../types'
+import { toDate, toISO } from '../../domain/dates'
+import { effortOutlook } from '../../domain/effort'
 import { buildTaskViews, flattenViews, type TaskView } from '../../domain/progress'
 import { isAtRisk } from '../../domain/risk'
-import { effortOutlook } from '../../domain/effort'
 import { partData, useAppStore } from '../../store/useAppStore'
+import { PeriodBar, dayHead } from '../components/PeriodBar'
 import { ProgressBar } from '../components/ProgressBar'
 import { TaskBar } from '../components/TaskBar'
-import { WeekBar } from '../components/WeekBar'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, STATUS_LABEL, todayISO } from '../format'
-import { useWeek } from '../useWeek'
+import { usePeriod, WEEKDAY_SHORT } from '../usePeriod'
 
 function SummaryCard({ label, items, dot }: { label: string; items: TaskView[]; dot: string }) {
   const hours = items.reduce((s, v) => s + v.estimatedHours, 0)
@@ -32,7 +32,7 @@ export function MyDashboard() {
   const store = useAppStore()
   const { tasks, members, settings } = partData(store.data)
   const me = store.data.currentMemberId
-  const wk = useWeek()
+  const pd = usePeriod()
   const today = todayISO()
   const [modal, setModal] = useState<TaskModalState | null>(null)
   const [completing, setCompleting] = useState<ID | null>(null)
@@ -44,6 +44,10 @@ export function MyDashboard() {
 
   if (!me) return <p className="text-sm text-ink-soft">상단에서 사용자를 선택하세요.</p>
 
+  const firstDay = pd.days[0]
+  const lastDay = pd.days[pd.days.length - 1]
+  const inRange = (v: TaskView) => v.startDate <= lastDay && v.endDate >= firstDay
+
   const views = buildTaskViews(tasks)
   const mine = flattenViews(views).filter((v) => !v.isParent && v.task.assigneeId === me)
   const buckets = {
@@ -51,18 +55,24 @@ export function MyDashboard() {
     doing: mine.filter((v) => v.status === 'IN_PROGRESS'),
     atRisk: mine.filter((v) => isAtRisk(v, today, settings)),
   }
-  const inWeek = mine.filter((v) =>
-    v.startDate <= wk.workWeek[4] && v.endDate >= wk.workWeek[0] &&
-    (!hideDone || v.status !== 'DONE'))
 
-  // 방금 저장한 TASK가 현재 화면 조건(내 담당·보는 주) 밖이면 사유 안내
+  // 파트 전체처럼 계층 표시: 내 담당 leaf를 상위 TASK 아래에 묶는다
+  const groups = views
+    .map((v) => {
+      const myLeaves = v.isParent
+        ? v.children.filter((c) => c.task.assigneeId === me)
+        : v.task.assigneeId === me ? [v] : []
+      const visible = myLeaves.filter((l) => inRange(l) && (!hideDone || l.status !== 'DONE'))
+      return { v, visible }
+    })
+    .filter((g) => g.visible.length > 0)
+
+  // 방금 저장한 TASK가 현재 화면 조건(내 담당·보는 기간) 밖이면 사유 안내
   const savedView = savedId
     ? flattenViews(views).find((v) => !v.isParent && v.task.id === savedId)
     : undefined
   const savedIsMine = savedView?.task.assigneeId === me
-  const savedInWeek = savedView
-    ? savedView.startDate <= wk.workWeek[4] && savedView.endDate >= wk.workWeek[0]
-    : false
+  const savedInWeek = savedView ? inRange(savedView) : false
   const savedHidden = savedView && !(savedIsMine && savedInWeek)
   const savedAssigneeName = savedView?.task.assigneeId
     ? members.find((m) => m.id === savedView.task.assigneeId)?.name ?? '알 수 없음'
@@ -93,6 +103,68 @@ export function MyDashboard() {
     setSavedId(id)
   }
 
+  const renderLeaf = (v: TaskView) => (
+    <div key={v.task.id}>
+      <div
+        data-testid={`bar-drag-${v.task.id}`}
+        draggable
+        onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.task.id); setDragging(true) }}
+        onDragEnd={() => { setDragging(false); setDropHover(null) }}
+      >
+        <TaskBar
+          view={v} days={pd.days} todayISO={today} settings={settings}
+          onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
+        />
+      </div>
+      {expanded === v.task.id && (
+        <div className="animate-fade-in mb-2 flex flex-col gap-2.5 rounded-ctl border border-line bg-sunken p-3 text-sm">
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs text-ink-soft">{v.startDate} ~ {v.endDate} · {STATUS_LABEL[v.status]}</span>
+            <div className="w-32"><ProgressBar value={v.progress} /></div>
+            <span className="text-xs font-semibold">{v.progress}%</span>
+            <div className="ml-auto flex gap-1.5">
+              <button className="btn btn-ghost px-2 py-0.5 text-xs"
+                onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>편집</button>
+              {v.status !== 'DONE' && (
+                <button className="btn btn-success px-2 py-0.5 text-xs"
+                  onClick={() => setCompleting(v.task.id)}>완료</button>
+              )}
+              {v.status === 'DONE' && (
+                <button className="btn btn-ghost px-2 py-0.5 text-xs"
+                  onClick={() => store.setStatus(v.task.id, 'IN_PROGRESS')}>완료 취소</button>
+              )}
+            </div>
+          </div>
+          {v.task.checklist.length > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              {v.task.checklist.map((c) => (
+                <label key={c.id} className="flex cursor-pointer items-center gap-2">
+                  <input type="checkbox" checked={c.done}
+                    onChange={() => store.toggleChecklistItem(v.task.id, c.id)} />
+                  <span className={c.done ? 'text-ink-faint line-through' : ''}>{c.text}</span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            v.status !== 'DONE' && (
+              <label className="flex items-center gap-2 text-xs text-ink-soft">
+                진행률 직접 입력
+                <input type="number" min={0} max={100} className="field w-20 px-2 py-0.5"
+                  value={v.progress}
+                  onChange={(e) => store.setProgress(v.task.id, Number(e.target.value))} />
+                %
+                {v.status === 'TODO' && (
+                  <button className="btn btn-ghost px-2 py-0.5 text-xs"
+                    onClick={() => store.setStatus(v.task.id, 'IN_PROGRESS')}>시작</button>
+                )}
+              </label>
+            )
+          )}
+        </div>
+      )}
+    </div>
+  )
+
   return (
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
     <div className="flex min-w-0 flex-col gap-4">
@@ -106,7 +178,7 @@ export function MyDashboard() {
               <span>{savedView.startDate}~{savedView.endDate} 일정이라 지금 보는 주에는 없습니다.</span>
               <button
                 className="rounded-md border border-notice-line bg-surface px-2 py-0.5 text-xs font-medium transition-colors hover:bg-notice-bg"
-                onClick={() => wk.goTo(savedView.startDate)}
+                onClick={() => pd.goTo(savedView.startDate)}
               >해당 주로 보기</button>
             </>
           )}
@@ -121,8 +193,11 @@ export function MyDashboard() {
       </div>
       <div className="ui-card p-4">
         <div className="flex items-center justify-between gap-2 pb-3">
-          <div className="flex items-center gap-4">
-            <WeekBar week={wk.workWeek} onPrev={wk.prev} onToday={wk.today} onNext={wk.next} />
+          <div className="flex flex-wrap items-center gap-4">
+            <PeriodBar
+              scale={pd.scale} onScale={pd.setScale} label={pd.label}
+              onPrev={pd.prev} onToday={pd.today} onNext={pd.next}
+            />
             <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-soft">
               <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
               완료 제외
@@ -135,8 +210,8 @@ export function MyDashboard() {
         </div>
         <div className="relative">
           {dragging && (
-            <div className="absolute inset-0 z-10 grid" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
-              {wk.workWeek.map((d) => (
+            <div className="absolute inset-0 z-10 grid" style={{ gridTemplateColumns: `repeat(${pd.days.length}, minmax(0, 1fr))` }}>
+              {pd.days.map((d) => (
                 <div
                   key={d}
                   data-testid={`drop-${d}`}
@@ -153,83 +228,41 @@ export function MyDashboard() {
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 grid"
-            style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}
+            style={{ gridTemplateColumns: `repeat(${pd.days.length}, minmax(0, 1fr))` }}
           >
-            {wk.workWeek.map((d) => (
+            {pd.days.map((d) => (
               <div key={d} className={d === today ? 'rounded-md bg-doing/5' : ''} />
             ))}
           </div>
           <div className="relative">
             <div className="grid border-b border-line pb-1.5 text-center text-xs text-ink-faint"
-              style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
-              {['월', '화', '수', '목', '금'].map((d, i) => (
-                <div key={d} className={wk.workWeek[i] === today ? 'font-bold text-doing' : ''}>
-                  {d} ({wk.workWeek[i].slice(5)})
+              style={{ gridTemplateColumns: `repeat(${pd.days.length}, minmax(0, 1fr))` }}>
+              {pd.days.map((d) => (
+                <div key={d} className={`truncate ${d === today ? 'font-bold text-doing' : ''}`}>
+                  {dayHead(pd.scale, d, WEEKDAY_SHORT)}
                 </div>
               ))}
             </div>
-            {inWeek.length === 0 && <p className="py-8 text-center text-sm text-ink-faint">이번 주 배정된 TASK가 없습니다.</p>}
-            {inWeek.map((v) => (
-              <div key={v.task.id}>
-                <div
-                  data-testid={`bar-drag-${v.task.id}`}
-                  draggable
-                  onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.task.id); setDragging(true) }}
-                  onDragEnd={() => { setDragging(false); setDropHover(null) }}
-                >
-                  <TaskBar
-                    view={v} days={wk.workWeek} todayISO={today} settings={settings}
-                    onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
-                  />
-                </div>
-                {expanded === v.task.id && (
-                  <div className="animate-fade-in mb-2 flex flex-col gap-2.5 rounded-ctl border border-line bg-sunken p-3 text-sm">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-xs text-ink-soft">{v.startDate} ~ {v.endDate} · {STATUS_LABEL[v.status]}</span>
-                      <div className="w-32"><ProgressBar value={v.progress} /></div>
-                      <span className="text-xs font-semibold">{v.progress}%</span>
-                      <div className="ml-auto flex gap-1.5">
-                        <button className="btn btn-ghost px-2 py-0.5 text-xs"
-                          onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>편집</button>
-                        {v.status !== 'DONE' && (
-                          <button className="btn btn-success px-2 py-0.5 text-xs"
-                            onClick={() => setCompleting(v.task.id)}>완료</button>
-                        )}
-                        {v.status === 'DONE' && (
-                          <button className="btn btn-ghost px-2 py-0.5 text-xs"
-                            onClick={() => store.setStatus(v.task.id, 'IN_PROGRESS')}>완료 취소</button>
-                        )}
-                      </div>
-                    </div>
-                    {v.task.checklist.length > 0 ? (
-                      <div className="flex flex-col gap-1.5">
-                        {v.task.checklist.map((c) => (
-                          <label key={c.id} className="flex cursor-pointer items-center gap-2">
-                            <input type="checkbox" checked={c.done}
-                              onChange={() => store.toggleChecklistItem(v.task.id, c.id)} />
-                            <span className={c.done ? 'text-ink-faint line-through' : ''}>{c.text}</span>
-                          </label>
-                        ))}
-                      </div>
-                    ) : (
-                      v.status !== 'DONE' && (
-                        <label className="flex items-center gap-2 text-xs text-ink-soft">
-                          진행률 직접 입력
-                          <input type="number" min={0} max={100} className="field w-20 px-2 py-0.5"
-                            value={v.progress}
-                            onChange={(e) => store.setProgress(v.task.id, Number(e.target.value))} />
-                          %
-                          {v.status === 'TODO' && (
-                            <button className="btn btn-ghost px-2 py-0.5 text-xs"
-                              onClick={() => store.setStatus(v.task.id, 'IN_PROGRESS')}>시작</button>
-                          )}
-                        </label>
-                      )
-                    )}
+            {groups.length === 0 && <p className="py-8 text-center text-sm text-ink-faint">이 기간에 배정된 TASK가 없습니다.</p>}
+            {groups.map((g) =>
+              g.v.isParent ? (
+                <div key={g.v.task.id} className="pt-1.5">
+                  <div className="flex items-center gap-2 text-xs">
+                    <button
+                      className="font-semibold text-ink underline-offset-2 hover:underline"
+                      onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })}
+                    >{g.v.task.title}</button>
+                    <span className="text-ink-faint">상위 · 총 {fmtH(g.v.estimatedHours)} · {g.v.progress}%</span>
                   </div>
-                )}
-              </div>
-            ))}
+                  <TaskBar view={g.v} days={pd.days} todayISO={today} settings={settings}
+                    onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })} />
+                  <div className="ml-1.5 border-l-2 border-line pl-3">
+                    {g.visible.map(renderLeaf)}
+                  </div>
+                </div>
+              ) : (
+                renderLeaf(g.visible[0])
+              ))}
           </div>
         </div>
       </div>

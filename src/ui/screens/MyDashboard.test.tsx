@@ -251,3 +251,39 @@ describe('타임라인 바 드래그 이동', () => {
     expect(t.assigneeId).toBe(me.id)
   })
 })
+
+describe('계층 표시 · 기간 단위 전환', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00')) // 수
+    const d = makeSeed('2026-12-09')
+    const park = d.members.find((m) => m.name === '박대리')!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: park.id, currentMemberId: park.id, currentPartId: park.partId },
+      loadError: false,
+    })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('내 하위 TASK는 상위 제목 아래 계층으로 보인다', () => {
+    render(<MyDashboard />)
+    // 박대리의 하위 '운영 배포 및 점검'의 상위인 'CRM 시스템 배포'가 그룹 헤더로 보임
+    expect(screen.getAllByText(/CRM 시스템 배포/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/운영 배포 및 점검/).length).toBeGreaterThan(0)
+  })
+
+  it('월 단위로 전환하면 월 라벨이 보인다', () => {
+    render(<MyDashboard />)
+    fireEvent.click(screen.getByRole('button', { name: '월' }))
+    expect(screen.getByText('2026년 12월')).toBeInTheDocument()
+  })
+
+  it('일 단위로 전환하면 하루 라벨이 보인다', () => {
+    render(<MyDashboard />)
+    fireEvent.click(screen.getByRole('button', { name: '일' }))
+    expect(screen.getByText('2026-12-09 (수)')).toBeInTheDocument()
+  })
+})

@@ -7,10 +7,10 @@ import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
 import { Modal } from '../components/Modal'
 import { TaskBar } from '../components/TaskBar'
-import { WeekBar } from '../components/WeekBar'
+import { PeriodBar, dayHead } from '../components/PeriodBar'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, todayISO } from '../format'
-import { useWeek } from '../useWeek'
+import { usePeriod, WEEKDAY_SHORT } from '../usePeriod'
 
 const LOAD_CELL: Record<LoadStatus, string> = {
   OVERLOAD: 'bg-load-over-bg text-load-over-text',
@@ -62,7 +62,7 @@ function CapacityDialog({ member, date, onClose }: { member: Member; date: strin
 export function PartMembersTab() {
   const store = useAppStore()
   const { members, tasks, settings, overrides } = partData(store.data)
-  const wk = useWeek()
+  const pd = usePeriod()
   const today = todayISO()
   const [filter, setFilter] = useState<Filter>('ALL')
   const [capCell, setCapCell] = useState<{ member: Member; date: string } | null>(null)
@@ -75,11 +75,11 @@ export function PartMembersTab() {
 
   const rows = members.map((m) => {
     const loads = memberDayLoads({
-      memberId: m.id, views, dates: wk.workWeek, overrides, settings, todayISO: today,
+      memberId: m.id, views, dates: pd.days, overrides, settings, todayISO: today,
     })
     const week = weeklySummary(loads, settings)
     const mine = leaves.filter((v) => v.task.assigneeId === m.id &&
-      v.startDate <= wk.workWeek[4] && v.endDate >= wk.workWeek[0])
+      v.startDate <= pd.days[pd.days.length - 1] && v.endDate >= pd.days[0])
     const hasRisk = mine.some((v) => isAtRisk(v, today, settings))
     return { m, loads, week, mine, hasRisk }
   }).filter((r) =>
@@ -98,7 +98,7 @@ export function PartMembersTab() {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <WeekBar week={wk.workWeek} onPrev={wk.prev} onToday={wk.today} onNext={wk.next} />
+        <PeriodBar scale={pd.scale} onScale={pd.setScale} label={pd.label} onPrev={pd.prev} onToday={pd.today} onNext={pd.next} />
         <div className="ml-auto flex gap-1.5">
           {filterBtn('ALL', '전체 인원')}
           {filterBtn('OVERLOAD', '🔥 과부하만')}
@@ -107,16 +107,16 @@ export function PartMembersTab() {
         </div>
       </div>
       <div className="ui-card overflow-x-auto">
-        <div className="grid min-w-[800px]" style={{ gridTemplateColumns: '190px repeat(5, minmax(0, 1fr))' }}>
-          <div className="border-b border-line bg-sunken px-3 py-2 text-xs font-semibold text-ink-soft">파트원 (주간 가동률)</div>
-          {['월', '화', '수', '목', '금'].map((d, i) => (
+        <div className="grid min-w-[800px]" style={{ gridTemplateColumns: `190px repeat(${pd.days.length}, minmax(0, 1fr))` }}>
+          <div className="border-b border-line bg-sunken px-3 py-2 text-xs font-semibold text-ink-soft">파트원 (가동률)</div>
+          {pd.days.map((d) => (
             <div
               key={d}
-              className={`border-b border-line bg-sunken px-2 py-2 text-center text-xs ${
-                wk.workWeek[i] === today ? 'font-bold text-doing' : 'font-medium text-ink-faint'
+              className={`truncate border-b border-line bg-sunken px-1 py-2 text-center text-xs ${
+                d === today ? 'font-bold text-doing' : 'font-medium text-ink-faint'
               }`}
             >
-              {d} ({wk.workWeek[i].slice(5)})
+              {dayHead(pd.scale, d, WEEKDAY_SHORT)}
             </div>
           ))}
           {rows.map(({ m, loads, week, mine }) => (
@@ -133,7 +133,7 @@ export function PartMembersTab() {
                 <div className="min-w-0">
                   <div className="truncate text-sm font-semibold">{m.name}{m.role === 'LEADER' ? ' (파트장)' : ''}</div>
                   <div className={`text-xs font-medium ${LOAD_TEXT[week.status]}`}>
-                    {LOAD_ICON[week.status]} {LOAD_NAME[week.status]} (주 {fmtH(week.totalHours)})
+                    {LOAD_ICON[week.status]} {LOAD_NAME[week.status]} (합 {fmtH(week.totalHours)})
                   </div>
                 </div>
               </div>
@@ -148,11 +148,11 @@ export function PartMembersTab() {
                   {l.capacityLabel && <div className="mt-0.5 text-[11px] font-bold">{l.capacityLabel}</div>}
                 </button>
               ))}
-              {mine.length > 0 && <div className="col-span-6 border-b border-line bg-surface px-3 py-1.5 last:border-b-0">
+              {mine.length > 0 && <div className="border-b border-line bg-surface px-3 py-1.5 last:border-b-0" style={{ gridColumn: '1 / -1' }}>
                 {mine.map((v) => (
                   <div key={v.task.id} className="flex items-center gap-1.5">
                     <div className="min-w-0 flex-1">
-                      <TaskBar view={v} days={wk.workWeek} todayISO={today} settings={settings}
+                      <TaskBar view={v} days={pd.days} todayISO={today} settings={settings}
                         onClick={() => setModal({ mode: 'edit', taskId: v.task.id })} />
                     </div>
                     {hasEffortVariance(v.task, settings.varianceThresholdRatio) && <Badge tone="yellow">⚠️ 공수편차</Badge>}

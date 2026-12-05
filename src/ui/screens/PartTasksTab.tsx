@@ -6,15 +6,15 @@ import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
 import { TaskBar } from '../components/TaskBar'
-import { WeekBar } from '../components/WeekBar'
+import { PeriodBar } from '../components/PeriodBar'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, STATUS_LABEL, todayISO } from '../format'
-import { useWeek } from '../useWeek'
+import { usePeriod } from '../usePeriod'
 
 export function PartTasksTab() {
   const store = useAppStore()
   const { tasks, members, settings } = partData(store.data)
-  const wk = useWeek()
+  const pd = usePeriod()
   const today = todayISO()
   const [statusFilter, setStatusFilter] = useState<'ALL' | TaskStatus>('ALL')
   const [assigneeFilter, setAssigneeFilter] = useState<'ALL' | string>('ALL')
@@ -90,7 +90,7 @@ export function PartTasksTab() {
         )}
       </div>
       <div className="min-w-0 flex-1">
-        <TaskBar view={v} days={wk.workWeek} todayISO={today} settings={settings}
+        <TaskBar view={v} days={pd.days} todayISO={today} settings={settings}
           onClick={() => setModal({ mode: 'edit', taskId: v.task.id })} />
       </div>
     </div>
@@ -99,7 +99,7 @@ export function PartTasksTab() {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <WeekBar week={wk.workWeek} onPrev={wk.prev} onToday={wk.today} onNext={wk.next} />
+        <PeriodBar scale={pd.scale} onScale={pd.setScale} label={pd.label} onPrev={pd.prev} onToday={pd.today} onNext={pd.next} />
         <select className="field py-1 text-xs" value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'ALL' | TaskStatus)}>
           <option value="ALL">전체 상태</option>
