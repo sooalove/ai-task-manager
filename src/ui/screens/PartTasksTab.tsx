@@ -58,7 +58,7 @@ export function PartTasksTab() {
   // 한 줄 레이아웃: 좌측 정보 열 + 우측 주간 바
   const row = (v: TaskView, depth: number, index?: number, total?: number) => (
     <div key={v.task.id} className="flex items-center gap-3 border-b border-line py-1.5 last:border-b-0">
-      <div className="flex w-[420px] min-w-0 shrink-0 items-center gap-2 text-sm" style={{ paddingLeft: depth * 20 }}>
+      <div className="flex w-[340px] min-w-0 shrink-0 items-center gap-2 text-sm" style={{ paddingLeft: depth * 20 }}>
         {depth === 0 ? (
           v.isParent ? (
             <button className="btn-quiet w-5 shrink-0 rounded text-[10px] text-ink-faint" onClick={() => toggle(v.task.id)}>
@@ -77,10 +77,9 @@ export function PartTasksTab() {
           onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>
           {v.task.title}
         </button>
-        <span className="shrink-0 text-xs text-ink-faint">
-          {fmtH(v.estimatedHours)} · {v.progress}%
-          {!v.isParent && ` · ${memberName(v.task.assigneeId)}`}
-        </span>
+        {!v.isParent && (
+          <span className="shrink-0 text-xs text-ink-faint">{memberName(v.task.assigneeId)}</span>
+        )}
         {isAtRisk(v, today, settings) && <Badge tone="red">🚨</Badge>}
         {effortBadge(v)}
         {varianceOf(v) && <Badge tone="yellow">⚠️</Badge>}

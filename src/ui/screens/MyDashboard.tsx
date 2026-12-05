@@ -105,22 +105,25 @@ export function MyDashboard() {
 
   const renderLeaf = (v: TaskView) => (
     <div key={v.task.id}>
-      <button
-        className={`mt-1 block max-w-full truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
-          v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : 'text-ink'
-        }`}
-        onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
-      >{v.task.title}</button>
-      <div
-        data-testid={`bar-drag-${v.task.id}`}
-        draggable
-        onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.task.id); setDragging(true) }}
-        onDragEnd={() => { setDragging(false); setDropHover(null) }}
-      >
-        <TaskBar
-          view={v} days={pd.days} todayISO={today} settings={settings}
+      <div className="flex items-center gap-2">
+        <button
+          className={`w-[180px] shrink-0 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
+            v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : 'text-ink'
+          }`}
           onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
-        />
+        >{v.task.title}</button>
+        <div
+          className="min-w-0 flex-1"
+          data-testid={`bar-drag-${v.task.id}`}
+          draggable
+          onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.task.id); setDragging(true) }}
+          onDragEnd={() => { setDragging(false); setDropHover(null) }}
+        >
+          <TaskBar
+            view={v} days={pd.days} todayISO={today} settings={settings}
+            onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
+          />
+        </div>
       </div>
       {expanded === v.task.id && (
         <div className="animate-fade-in mb-2 flex flex-col gap-2.5 rounded-ctl border border-line bg-sunken p-3 text-sm">
@@ -253,16 +256,17 @@ export function MyDashboard() {
             {groups.map((g) =>
               g.v.isParent ? (
                 <div key={g.v.task.id} className="pt-1.5">
-                  <div className="flex items-center gap-2 text-xs">
+                  <div className="flex items-center gap-2">
                     <button
-                      className="font-semibold text-ink underline-offset-2 hover:underline"
+                      className="w-[180px] shrink-0 truncate text-left text-xs font-bold text-ink underline-offset-2 hover:underline"
                       onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })}
                     >{g.v.task.title}</button>
-                    <span className="text-ink-faint">상위 · 총 {fmtH(g.v.estimatedHours)} · {g.v.progress}%</span>
+                    <div className="min-w-0 flex-1">
+                      <TaskBar view={g.v} days={pd.days} todayISO={today} settings={settings}
+                        onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })} />
+                    </div>
                   </div>
-                  <TaskBar view={g.v} days={pd.days} todayISO={today} settings={settings}
-                    onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })} />
-                  <div className="ml-1.5 border-l-2 border-line pl-3">
+                  <div className="ml-3 border-l-2 border-line pl-2">
                     {g.visible.map(renderLeaf)}
                   </div>
                 </div>
