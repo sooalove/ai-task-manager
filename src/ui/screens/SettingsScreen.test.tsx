@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from '../../data/seed'
 import { useAppStore } from '../../store/useAppStore'
 import { SettingsScreen } from './SettingsScreen'
@@ -68,5 +68,63 @@ describe('SettingsScreen 로그인 연동', () => {
     const part = d.parts.find((p) => p.name === '신설파트')
     expect(part).toBeDefined()
     expect(d.members.find((m) => m.partId === part!.id)).toMatchObject({ name: '신임장', role: 'LEADER' })
+  })
+})
+
+describe('SettingsScreen TASK 속성', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+    loginAs('김파트장')
+  })
+  afterEach(() => cleanup())
+
+  it('속성을 정의하면 설정에 저장된다', () => {
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByText('+ 속성 추가'))
+    fireEvent.change(screen.getByLabelText('속성 이름'), { target: { value: '업무구분' } })
+    fireEvent.change(screen.getByLabelText('세부 항목 1'), { target: { value: '운영' } })
+    fireEvent.click(screen.getByText('+ 세부 항목'))
+    fireEvent.change(screen.getByLabelText('세부 항목 2'), { target: { value: '개발' } })
+    fireEvent.click(screen.getByText('속성 저장'))
+
+    const d = useAppStore.getState().data
+    const s = d.settings.find((x) => x.partId === d.currentPartId)!
+    expect(s.customFields).toHaveLength(1)
+    expect(s.customFields[0]).toMatchObject({ name: '업무구분', isHeader: true })
+    expect(s.customFields[0].options.map((o) => o.label)).toEqual(['운영', '개발'])
+  })
+
+  it('이름 없이 저장하면 오류를 보여주고 저장하지 않는다', () => {
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByText('+ 속성 추가'))
+    fireEvent.change(screen.getByLabelText('세부 항목 1'), { target: { value: '운영' } })
+    fireEvent.click(screen.getByText('속성 저장'))
+    expect(screen.getByText('속성 이름을 입력하세요.')).toBeInTheDocument()
+    const d = useAppStore.getState().data
+    expect(d.settings.find((x) => x.partId === d.currentPartId)!.customFields).toHaveLength(0)
+  })
+
+  it('속성을 삭제하면 TASK에 지정된 값도 지워진다', () => {
+    const store = useAppStore.getState()
+    store.saveCustomField({ name: '업무구분', isHeader: true, options: [{ label: '운영' }] })
+    let d = useAppStore.getState().data
+    const field = d.settings.find((x) => x.partId === d.currentPartId)!.customFields[0]
+    const task = d.tasks.find((t) => t.partId === d.currentPartId && !t.parentTaskId)!
+    useAppStore.setState({
+      data: {
+        ...useAppStore.getState().data,
+        tasks: useAppStore.getState().data.tasks.map((t) =>
+          t.id === task.id ? { ...t, customFields: { [field.id]: field.options[0].id } } : t),
+      },
+    })
+
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByText('삭제'))
+    confirmSpy.mockRestore()
+
+    d = useAppStore.getState().data
+    expect(d.settings.find((x) => x.partId === d.currentPartId)!.customFields).toHaveLength(0)
+    expect(d.tasks.find((t) => t.id === task.id)!.customFields ?? {}).toEqual({})
   })
 })

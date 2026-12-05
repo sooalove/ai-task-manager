@@ -233,6 +233,8 @@ export function SettingsScreen() {
         <p className="text-xs leading-5 text-ink-faint">다음 주기 생성 방식: 수동 (템플릿 화면의 [다음 주기 생성] 버튼) — 자동 생성은 2차 범위</p>
       </Section>
 
+      <CustomFieldsSection />
+
       <Section title="데이터 백업">
         <button className="btn btn-ghost self-start"
           onClick={() => {
@@ -261,5 +263,93 @@ export function SettingsScreen() {
         {notice && <p className="text-xs font-medium text-doing-text">{notice}</p>}
       </Section>
     </div>
+  )
+}
+
+type CustomFieldDraft = {
+  id?: string
+  name: string
+  isHeader: boolean
+  options: { id?: string; label: string }[]
+}
+
+function CustomFieldsSection() {
+  const store = useAppStore()
+  const { settings } = partData(store.data)
+  const fields = settings.customFields ?? []
+  const [draft, setDraft] = useState<CustomFieldDraft | null>(null)
+  const [fieldError, setFieldError] = useState<string | null>(null)
+
+  const save = () => {
+    if (!draft) return
+    const r = store.saveCustomField(draft)
+    if (!r.ok) { setFieldError(r.error); return }
+    setDraft(null)
+    setFieldError(null)
+  }
+
+  return (
+    <Section title="TASK 속성">
+      <p className="text-xs leading-5 text-ink-faint">
+        TASK에 붙일 선택형 속성을 정의합니다. <b>구분 기준</b>으로 지정하면 제목 앞에 배지로 표시되고 TASK별 탭에서 정렬 기준이 됩니다.
+      </p>
+      {fields.map((f) => (
+        <div key={f.id} className="flex items-start gap-2 text-sm">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            <span className="font-medium">{f.name}</span>
+            {f.isHeader && <span className="chip chip-on text-[10px]">구분 기준</span>}
+            {f.options.map((o) => <span key={o.id} className="chip text-[11px]">{o.label}</span>)}
+          </div>
+          <button className="text-xs font-medium text-doing-text underline-offset-2 hover:underline"
+            onClick={() => {
+              setDraft({ id: f.id, name: f.name, isHeader: f.isHeader, options: f.options.map((o) => ({ ...o })) })
+              setFieldError(null)
+            }}>편집</button>
+          <button className="text-xs font-medium text-risk-text underline-offset-2 hover:underline"
+            onClick={() => {
+              if (window.confirm(`'${f.name}' 속성을 삭제할까요? TASK에 지정된 값도 함께 지워집니다.`)) {
+                store.deleteCustomField(f.id)
+              }
+            }}>삭제</button>
+        </div>
+      ))}
+      {fields.length === 0 && !draft && <p className="text-xs text-ink-faint">아직 정의한 속성이 없습니다.</p>}
+      {draft ? (
+        <div className="flex flex-col gap-2 rounded-lg border border-line p-2.5">
+          <input className="field" placeholder="속성 이름 (예: 업무구분)" aria-label="속성 이름"
+            value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={draft.isHeader}
+              onChange={(e) => setDraft({ ...draft, isHeader: e.target.checked })} />
+            TASK 구분 기준 (제목 앞 배지 표시 · 정렬 기준)
+          </label>
+          <span className="field-label">세부 항목</span>
+          {draft.options.map((o, i) => (
+            <div key={o.id ?? `new-${i}`} className="flex gap-2">
+              <input className="field flex-1 py-1" aria-label={`세부 항목 ${i + 1}`} placeholder="항목 이름"
+                value={o.label}
+                onChange={(e) => setDraft({
+                  ...draft,
+                  options: draft.options.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)),
+                })} />
+              <button type="button" className="btn btn-ghost px-2 py-1" aria-label={`세부 항목 ${i + 1} 삭제`}
+                onClick={() => setDraft({ ...draft, options: draft.options.filter((_, j) => j !== i) })}>✕</button>
+            </div>
+          ))}
+          <button type="button" className="btn btn-ghost self-start px-2 py-1 text-xs"
+            onClick={() => setDraft({ ...draft, options: [...draft.options, { label: '' }] })}>+ 세부 항목</button>
+          {fieldError && <p className="text-xs font-medium text-risk-text">{fieldError}</p>}
+          <div className="flex gap-2">
+            <button className="btn btn-primary" onClick={save}>속성 저장</button>
+            <button className="btn btn-ghost" onClick={() => { setDraft(null); setFieldError(null) }}>취소</button>
+          </div>
+        </div>
+      ) : (
+        <button className="btn btn-ghost self-start"
+          onClick={() => { setDraft({ name: '', isHeader: true, options: [{ label: '' }] }); setFieldError(null) }}>
+          + 속성 추가
+        </button>
+      )}
+    </Section>
   )
 }
