@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import type { ID, Member } from '../../types'
 import { buildTaskViews, flattenViews, hasEffortVariance } from '../../domain/progress'
 import { isAtRisk } from '../../domain/risk'
@@ -7,10 +7,14 @@ import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
 import { Modal } from '../components/Modal'
 import { TaskBar } from '../components/TaskBar'
-import { PeriodBar, dayHead } from '../components/PeriodBar'
+import { PeriodBar } from '../components/PeriodBar'
+import { TimelineHeader, TodayOverlay, timelineVars, weekStartSet } from '../components/TimelineGrid'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, todayISO } from '../format'
-import { usePeriod, WEEKDAY_SHORT } from '../usePeriod'
+import { usePeriod } from '../usePeriod'
+
+// 제목 열 폭: 파트원 이름·가동률 요약이 들어간다
+const LABEL_W = 'clamp(150px, 16vw, 240px)'
 
 const LOAD_CELL: Record<LoadStatus, string> = {
   OVERLOAD: 'bg-load-over-bg text-load-over-text',
@@ -88,6 +92,9 @@ export function PartMembersTab() {
     : filter === 'IDLE' ? r.week.status === 'IDLE'
     : r.hasRisk)
 
+  // 월 단위: 주 시작(월요일) 열에 더 진한 경계선 — 주말 경계를 셀 테두리로도 표시
+  const weekStarts = pd.scale === 'month' ? weekStartSet(pd.days) : new Set<number>()
+
   const filterBtn = (f: Filter, label: string) => (
     <button
       className={`chip ${filter === f ? 'chip-on' : ''}`}
@@ -106,70 +113,67 @@ export function PartMembersTab() {
           {filterBtn('RISK', '🚨 지연임박만')}
         </div>
       </div>
-      <div className="ui-card overflow-x-auto">
-        <div className="grid min-w-[800px]" style={{ gridTemplateColumns: `clamp(150px, 16vw, 240px) repeat(${pd.days.length}, minmax(0, 1fr))` }}>
-          <div className="border-b border-line bg-sunken px-3 py-2 text-xs font-semibold text-ink-soft">파트원 (가동률)</div>
-          {pd.days.map((d) => (
-            <div
-              key={d}
-              className={`truncate border-b border-line bg-sunken px-1 py-2 text-center text-xs ${
-                d === today ? 'font-bold text-doing' : 'font-medium text-ink-faint'
-              }`}
-            >
-              {dayHead(pd.scale, d, WEEKDAY_SHORT)}
-            </div>
-          ))}
+      <div className="ui-card max-h-[75vh] overflow-auto">
+        <div className="relative min-w-[800px]" style={timelineVars(pd.days, pd.scale, LABEL_W)}>
+          <TodayOverlay days={pd.days} scale={pd.scale} today={today} />
+          <TimelineHeader days={pd.days} scale={pd.scale} today={today} label="파트원 (가동률)" />
           {rows.map(({ m, loads, week, mine }) => (
-            <div key={m.id} className="contents">
-              <div className="flex items-center gap-2.5 border-b border-line px-3 py-2.5">
-                <span
-                  aria-hidden
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                    m.role === 'LEADER' ? 'bg-accent text-white' : 'bg-accent-soft text-accent'
-                  }`}
-                >
-                  {m.name.charAt(0)}
-                </span>
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold">{m.name}{m.role === 'LEADER' ? ' (파트장)' : ''}</div>
-                  <div className={`text-xs font-medium ${LOAD_TEXT[week.status]}`}>
-                    {LOAD_ICON[week.status]} {LOAD_NAME[week.status]} (합 {fmtH(week.totalHours)})
+            <Fragment key={m.id}>
+              <div className="tl-row border-b border-line">
+                <div className="sticky left-0 z-10 flex items-center gap-2.5 bg-surface px-3 py-2.5">
+                  <span
+                    aria-hidden
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                      m.role === 'LEADER' ? 'bg-accent text-white' : 'bg-accent-soft text-accent'
+                    }`}
+                  >
+                    {m.name.charAt(0)}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold">{m.name}{m.role === 'LEADER' ? ' (파트장)' : ''}</div>
+                    <div className={`text-xs font-medium ${LOAD_TEXT[week.status]}`}>
+                      {LOAD_ICON[week.status]} {LOAD_NAME[week.status]} (합 {fmtH(week.totalHours)})
+                    </div>
                   </div>
                 </div>
+                {loads.map((l: DayLoad, i: number) => (
+                  <button
+                    key={l.date}
+                    className={`border-l px-1 py-2 text-center transition-shadow hover:shadow-[inset_0_0_0_2px_var(--color-focus)] ${
+                      weekStarts.has(i) ? 'border-line-strong/80' : 'border-line/70'
+                    } ${pd.scale === 'month' ? 'text-[11px]' : 'text-xs'} ${LOAD_CELL[l.status]}`}
+                    onClick={() => setCapCell({ member: m, date: l.date })}
+                    title="클릭해서 연차·반차·가용시간 등록"
+                  >
+                    <span className="font-semibold">
+                      {fmtH(l.hours)}{pd.scale !== 'month' && <> {LOAD_ICON[l.status]}</>}
+                    </span>
+                    {l.capacityLabel && (
+                      <div className={`mt-0.5 font-bold ${pd.scale === 'month' ? 'text-[10px]' : 'text-[11px]'}`}>{l.capacityLabel}</div>
+                    )}
+                  </button>
+                ))}
               </div>
-              {loads.map((l: DayLoad) => (
-                <button
-                  key={l.date}
-                  className={`border-b border-l border-line/70 px-1 py-2 text-center text-xs transition-shadow hover:shadow-[inset_0_0_0_2px_var(--color-focus)] ${LOAD_CELL[l.status]}`}
-                  onClick={() => setCapCell({ member: m, date: l.date })}
-                  title="클릭해서 연차·반차·가용시간 등록"
-                >
-                  <span className="font-semibold">{fmtH(l.hours)} {LOAD_ICON[l.status]}</span>
-                  {l.capacityLabel && <div className="mt-0.5 text-[11px] font-bold">{l.capacityLabel}</div>}
-                </button>
-              ))}
-              {mine.length > 0 && <div className="border-b border-line bg-surface px-3 py-1.5 last:border-b-0" style={{ gridColumn: '1 / -1' }}>
-                {mine.map((v) => (
-                  <div key={v.task.id} className="flex items-center gap-1.5">
+              {mine.map((v) => (
+                <div key={v.task.id} className="tl-row border-b border-line last:border-b-0">
+                  <div className="sticky left-0 z-10 flex min-w-0 items-center gap-1.5 bg-surface py-1 pl-5 pr-2">
                     <button
-                      className={`w-[clamp(120px,18vw,280px)] shrink-0 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
+                      className={`min-w-0 flex-1 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
                         v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : ''
                       }`}
                       onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}
                     >{v.task.title}</button>
-                    <div className="min-w-0 flex-1">
-                      <TaskBar view={v} days={pd.days} todayISO={today} settings={settings}
-                        onClick={() => setModal({ mode: 'edit', taskId: v.task.id })} />
-                    </div>
                     {hasEffortVariance(v.task, settings.varianceThresholdRatio) && <Badge tone="yellow">⚠️ 공수편차</Badge>}
                     {v.status !== 'DONE' && (
-                      <button className="btn btn-ghost px-1.5 py-0.5 text-xs"
+                      <button className="btn btn-ghost shrink-0 px-1.5 py-0.5 text-xs"
                         onClick={() => setCompleting(v.task.id)}>완료</button>
                     )}
                   </div>
-                ))}
-              </div>}
-            </div>
+                  <TaskBar view={v} days={pd.days} todayISO={today} settings={settings}
+                    onClick={() => setModal({ mode: 'edit', taskId: v.task.id })} />
+                </div>
+              ))}
+            </Fragment>
           ))}
         </div>
       </div>
