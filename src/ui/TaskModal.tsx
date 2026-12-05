@@ -4,7 +4,7 @@ import type { ChecklistItem, CycleType, ID } from '../types'
 import { CYCLE_TYPES } from '../types'
 import { countWorkingDays, nextWorkingDayOnOrAfter, toDate, toISO, weekDatesOf, weekendAdjustedAnchor } from '../domain/dates'
 import { buildTaskViews } from '../domain/progress'
-import { partData, useAppStore, type TaskInput } from '../store/useAppStore'
+import { partData, useAppStore, type ChildRowInput, type TaskInput } from '../store/useAppStore'
 import { Badge } from './components/Badge'
 import { Modal } from './components/Modal'
 import { CYCLE_LABEL, fmtH, todayISO } from './format'
@@ -17,6 +17,8 @@ const CYCLE_NAME: Record<CycleType, string> = {
   SINGLE: '단일', DAILY: '일별', WEEKLY: '주별', MONTHLY: '월별',
   QUARTERLY: '분기별', SEMI_ANNUAL: '반기별', ANNUAL: '년별', ONGOING: '상시',
 }
+
+type ChildRow = ChildRowInput & { key: string }
 
 function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   state: TaskModalState
@@ -32,6 +34,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   const parentTask = parentTaskId ? tasks.find((t) => t.id === parentTaskId) : undefined
   const children = editing ? tasks.filter((t) => t.parentTaskId === editing.id) : []
   const isParent = children.length > 0
+  const isComposeMode = !editing && !parentTaskId // 최상위 신규 등록 (상위+하위 일괄 입력 가능)
   const view = useMemo(
     () => (editing ? buildTaskViews(tasks).find((v) => v.task.id === editing.id) : undefined),
     [editing, tasks],
@@ -43,12 +46,19 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   const [cycleType, setCycleType] = useState<CycleType>(
     editing?.cycleType ?? prefill?.cycleType ?? parentTask?.cycleType ?? 'SINGLE',
   )
-  // 스마트 기본값: 하위는 부모 담당자, 그 외엔 로그인한 나
+  // 편집·하위 등록용 단일 담당자 (스마트 기본값: 하위는 부모 담당자)
   const [assigneeId, setAssigneeId] = useState(
     editing ? (editing.assigneeId ?? '')
       : prefill ? (prefill.assigneeId ?? '') // 복제: 원본의 미배정 상태 보존
         : (parentTask?.assigneeId ?? store.data.loggedInMemberId ?? store.data.currentMemberId ?? ''),
   )
+  // 최상위 신규 등록용 멀티 담당자 (여러 명 선택 시 공수 분할)
+  const [selectedAssignees, setSelectedAssignees] = useState<string[]>(() => {
+    if (!isComposeMode) return []
+    if (prefill) return prefill.assigneeId ? [prefill.assigneeId] : []
+    const me = store.data.loggedInMemberId ?? store.data.currentMemberId
+    return me ? [me] : []
+  })
   // 기본 날짜: 오늘이 비영업일(주말·공휴일)이면 다음 영업일
   const defaultDate = nextWorkingDayOnOrAfter(todayISO(), settings)
   const [startDate, setStartDate] = useState(editing?.startDate ?? prefill?.startDate ?? defaultDate)
@@ -57,12 +67,17 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   const [progress, setProgress] = useState(editing?.progress ?? prefill?.progress ?? 0)
   const [checklist, setChecklist] = useState<ChecklistItem[]>(editing?.checklist ?? prefill?.checklist ?? [])
   const [newItem, setNewItem] = useState('')
-  const [showCo, setShowCo] = useState(false)
   const [splitN, setSplitN] = useState(2)
-  const [coAssignees, setCoAssignees] = useState<string[]>([])
+  // 상위+하위 일괄 입력용 하위 행
+  const [childRows, setChildRows] = useState<ChildRow[]>([])
   const [error, setError] = useState<string | null>(null)
 
+  const hasChildRows = isComposeMode && childRows.length > 0
   const enabledCycles = CYCLE_TYPES.filter((c) => settings.enabledCycleTypes.includes(c))
+
+  const toggleAssignee = (id: string) =>
+    setSelectedAssignees((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
 
   const changeStartDate = (v: string) => {
     setStartDate(v)
@@ -95,11 +110,28 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
     setCycleType(tpl.cycleType)
     setEstimatedHours(tpl.estimatedHours)
     setChecklist(tpl.checklist.map((c) => ({ id: crypto.randomUUID(), text: c.text, done: false })))
-    if (tpl.defaultAssigneeId) setAssigneeId(tpl.defaultAssigneeId)
+    if (tpl.defaultAssigneeId) {
+      setAssigneeId(tpl.defaultAssigneeId)
+      setSelectedAssignees([tpl.defaultAssigneeId])
+    }
   }
 
+  const addChildRow = () =>
+    setChildRows((rows) => [...rows, {
+      key: crypto.randomUUID(),
+      title: '',
+      assigneeId: store.data.loggedInMemberId ?? store.data.currentMemberId ?? '',
+      startDate,
+      endDate,
+      estimatedHours: 1,
+    }])
+  const updateChildRow = (key: string, patch: Partial<ChildRow>) =>
+    setChildRows((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  const removeChildRow = (key: string) =>
+    setChildRows((rows) => rows.filter((r) => r.key !== key))
+
   const save = () => {
-    if (!isParent && countWorkingDays(startDate, endDate, settings) === 0) {
+    if (!isParent && !hasChildRows && countWorkingDays(startDate, endDate, settings) === 0) {
       if (!window.confirm('기간 내 영업일이 0일입니다. 부하는 시작일 하루에 집중 배분됩니다. 저장할까요?')) return
     }
     const input: Partial<TaskInput> = {
@@ -114,13 +146,37 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
         return
       }
       onSaved?.(editing.id)
+    } else if (!isComposeMode) {
+      // 하위 TASK 단건 등록
+      const result = store.createTask({ ...(input as TaskInput), parentTaskId })
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      onSaved?.(result.id)
+    } else if (hasChildRows) {
+      // 상위+하위 일괄 등록
+      const result = store.createTaskWithChildren(
+        {
+          ...(input as TaskInput),
+          assigneeId: undefined,
+          estimatedHours: settings.hourUnit, // 하위 합계로 롤업되므로 자리값
+          progress: 0,
+          checklist: [],
+          parentTaskId: undefined,
+        },
+        childRows.map(({ key: _key, ...row }) => ({ ...row, assigneeId: row.assigneeId || undefined })),
+      )
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      onSaved?.(result.id)
     } else {
-      const coIds = !parentTaskId ? coAssignees.filter((id) => id !== assigneeId) : []
-      const result = coIds.length > 0
-        ? store.createTaskForAssignees(
-            { ...(input as TaskInput), parentTaskId: undefined },
-            [assigneeId, ...coIds].filter(Boolean))
-        : store.createTask({ ...(input as TaskInput), parentTaskId })
+      // 단일/멀티 담당 등록 (2명 이상이면 공수 균등 분할)
+      const result = selectedAssignees.length >= 2
+        ? store.createTaskForAssignees({ ...(input as TaskInput), parentTaskId: undefined }, selectedAssignees)
+        : store.createTask({ ...(input as TaskInput), assigneeId: selectedAssignees[0], parentTaskId: undefined })
       if (!result.ok) {
         setError(result.error)
         return
@@ -161,11 +217,12 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
     }
   }
 
+  const modalTitle = editing
+    ? isParent ? '상위 TASK 편집' : editing.parentTaskId ? '하위 TASK 편집' : 'TASK 편집'
+    : parentTaskId ? '하위 TASK 등록' : '새 TASK 등록'
+
   return (
-    <Modal
-      title={editing ? 'TASK 편집' : parentTaskId ? '하위 TASK 등록' : '새 TASK 등록'}
-      onClose={onClose}
-    >
+    <Modal title={modalTitle} onClose={onClose}>
       <div
         className="flex flex-col gap-3.5 text-sm"
         onKeyDown={(e) => {
@@ -173,7 +230,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
           else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') save()
         }}
       >
-        {!editing && !parentTaskId && templates.length > 0 && (
+        {isComposeMode && templates.length > 0 && (
           <label className="flex items-center gap-2 rounded-ctl border border-accent-soft bg-accent-soft/60 px-2.5 py-2 text-xs font-semibold text-accent">
             템플릿에서 불러오기
             <select
@@ -187,6 +244,9 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
               ))}
             </select>
           </label>
+        )}
+        {isComposeMode && (
+          <p className="field-label text-accent">① 상위 TASK 정보</p>
         )}
         <label className="flex flex-col gap-1.5">
           <span className="field-label">제목</span>
@@ -216,42 +276,48 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
               </select>
             </label>
           )}
-          <label className="flex flex-col gap-1.5">
-            <span className="field-label">담당자{parentTaskId ? ' (필수)' : isParent ? ' (대표 책임자)' : ''}</span>
-            <select className="field" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
-              <option value="">미배정</option>
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-        {!editing && !parentTaskId && members.length > 1 && (
-          <div className="flex flex-col gap-1.5 text-xs">
-            <button type="button" className="self-start font-medium text-accent underline-offset-2 hover:underline"
-              onClick={() => setShowCo((v) => !v)}>
-              공동 담당 추가 {showCo ? '▲' : '▼'}
-            </button>
-            {showCo && (
-              <div className="flex flex-wrap gap-x-3 gap-y-1.5 rounded-ctl border border-line bg-sunken p-2.5">
-                {members.filter((m) => m.id !== assigneeId).map((m) => (
-                  <label key={m.id} className="flex cursor-pointer items-center gap-1.5">
-                    <input type="checkbox" checked={coAssignees.includes(m.id)}
-                      onChange={() => setCoAssignees((prev) =>
-                        prev.includes(m.id) ? prev.filter((x) => x !== m.id) : [...prev, m.id])} />
-                    {m.name}
-                  </label>
+          {!isComposeMode && (
+            <label className="flex flex-col gap-1.5">
+              <span className="field-label">담당자{parentTaskId ? ' (필수)' : isParent ? ' (대표 책임자)' : ''}</span>
+              <select className="field" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
+                <option value="">미배정</option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}</option>
                 ))}
-              </div>
+              </select>
+            </label>
+          )}
+        </div>
+        {isComposeMode && !hasChildRows && (
+          <div className="flex flex-col gap-1.5">
+            <span className="field-label">담당자 — 여러 명 선택 시 공수를 균등 분할해 하위 TASK로 나눕니다</span>
+            <div className="flex flex-wrap gap-x-3 gap-y-1.5 rounded-ctl border border-line bg-sunken p-2.5">
+              {members.map((m) => (
+                <label key={m.id} className="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={selectedAssignees.includes(m.id)}
+                    onChange={() => toggleAssignee(m.id)}
+                  />
+                  {m.name}
+                </label>
+              ))}
+            </div>
+            {selectedAssignees.length === 0 && (
+              <p className="text-xs text-ink-faint">선택하지 않으면 미배정으로 저장됩니다.</p>
             )}
-            {coAssignees.length > 0 && (
-              <p className="text-ink-faint">
-                저장 시 담당자 {coAssignees.length + (assigneeId ? 1 : 0)}명에게 공수를 균등 분할한 하위 TASK로 나뉩니다.
+            {selectedAssignees.length >= 2 && (
+              <p className="text-xs text-ink-faint">
+                저장 시 {selectedAssignees.length}명에게 각 {fmtH(estimatedHours / selectedAssignees.length)} 내외로 분할됩니다.
               </p>
             )}
           </div>
         )}
-        {isParent && view ? (
+        {hasChildRows ? (
+          <div className="rounded-ctl border border-line bg-sunken p-2.5 text-ink-soft">
+            일정·공수·진행률·담당자는 아래 하위 TASK에서 입력합니다. 상위 값은 하위에서 자동 계산(롤업)됩니다.
+          </div>
+        ) : isParent && view ? (
           <div className="rounded-ctl border border-line bg-sunken p-2.5 text-ink-soft">
             하위 TASK에서 자동 계산(롤업): {view.startDate} ~ {view.endDate} · 총 {fmtH(view.estimatedHours)} · 진행률 {view.progress}%
           </div>
@@ -334,6 +400,50 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
               </div>
             </div>
           </>
+        )}
+        {isComposeMode && (
+          <div className="flex flex-col gap-2 rounded-ctl border border-accent-soft p-3">
+            <div className="flex items-center justify-between">
+              <span className="field-label text-accent">② 하위 TASK로 구성 (선택)</span>
+              <button type="button" className="btn btn-ghost px-2 py-0.5 text-xs" onClick={addChildRow}>
+                + 하위 행 추가
+              </button>
+            </div>
+            {childRows.length > 0 && (
+              <>
+                <div className="grid grid-cols-[minmax(0,1fr)_104px_124px_124px_72px_28px] gap-1.5 px-0.5 text-[11px] text-ink-faint">
+                  <span>제목</span><span>담당자</span><span>시작일</span><span>마감일</span><span>공수(h)</span><span />
+                </div>
+                {childRows.map((row, i) => (
+                  <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_104px_124px_124px_72px_28px] items-center gap-1.5">
+                    <input aria-label={`하위 ${i + 1} 제목`} className="field py-1" value={row.title}
+                      onChange={(e) => updateChildRow(row.key, { title: e.target.value })} />
+                    <select aria-label={`하위 ${i + 1} 담당자`} className="field py-1" value={row.assigneeId ?? ''}
+                      onChange={(e) => updateChildRow(row.key, { assigneeId: e.target.value })}>
+                      <option value="">미배정</option>
+                      {members.map((m) => (
+                        <option key={m.id} value={m.id}>{m.name}</option>
+                      ))}
+                    </select>
+                    <input type="date" aria-label={`하위 ${i + 1} 시작일`} className="field py-1" value={row.startDate}
+                      onChange={(e) => updateChildRow(row.key, { startDate: e.target.value })} />
+                    <input type="date" aria-label={`하위 ${i + 1} 마감일`} className="field py-1" value={row.endDate}
+                      onChange={(e) => updateChildRow(row.key, { endDate: e.target.value })} />
+                    <input type="number" aria-label={`하위 ${i + 1} 공수`} step={settings.hourUnit} min={settings.hourUnit}
+                      className="field py-1" value={row.estimatedHours}
+                      onChange={(e) => updateChildRow(row.key, { estimatedHours: Number(e.target.value) })} />
+                    <button type="button" aria-label={`하위 ${i + 1} 삭제`}
+                      className="btn-quiet rounded px-1 text-xs hover:text-risk-text"
+                      onClick={() => removeChildRow(row.key)}>✕</button>
+                  </div>
+                ))}
+              </>
+            )}
+            <p className="text-[11px] text-ink-faint">
+              하위 행을 추가하면 상위는 묶음(제목·주기)만 갖고, 일정·공수·담당은 하위에서 관리됩니다.
+              {childRows.length === 0 && ' 추가하지 않으면 단일 TASK로 저장됩니다.'}
+            </p>
+          </div>
         )}
         {editing && !editing.parentTaskId && !isParent && (
           <div className="flex flex-wrap items-center gap-2 rounded-ctl border border-line bg-sunken p-2.5 text-xs">

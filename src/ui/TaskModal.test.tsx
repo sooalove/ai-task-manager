@@ -167,10 +167,11 @@ describe('TaskModal 편의성', () => {
     vi.restoreAllMocks()
   })
 
-  it('새 TASK의 담당자는 로그인한 나로 기본 설정된다', () => {
-    const me = loginAs('최사원')
+  it('새 TASK의 담당자는 로그인한 나로 기본 선택된다 (칩)', () => {
+    loginAs('최사원')
     render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
-    expect(screen.getByLabelText(/담당자/)).toHaveValue(me.id)
+    expect(screen.getByRole('checkbox', { name: '최사원' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '박대리' })).not.toBeChecked()
   })
 
   it('하위 TASK의 담당자는 부모 담당자로 기본 설정된다', () => {
@@ -259,7 +260,8 @@ describe('TaskModal 편의성', () => {
     useAppStore.getState().updateTask(r.id, { assigneeId: undefined })
     render(<Harness initial={{ mode: 'edit', taskId: r.id }} />)
     fireEvent.click(screen.getByText('복제'))
-    expect(screen.getByLabelText(/담당자/)).toHaveValue('')
+    // 미배정 원본의 사본: 어떤 담당자 칩도 선택되어 있지 않아야 함
+    screen.getAllByRole('checkbox').forEach((cb) => expect(cb).not.toBeChecked())
   })
 
   it('템플릿에서 불러오기로 폼이 채워진다', () => {
@@ -335,15 +337,14 @@ describe('공동 담당 분할 저장', () => {
   })
   afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-  it('공동 담당을 체크하고 저장하면 상위+하위로 분할된다', () => {
+  it('담당자 칩에서 2명을 선택하고 저장하면 상위+하위로 분할된다', () => {
     loginAs('박대리')
     render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
     fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: '협업 작업' } })
-    fireEvent.change(screen.getByLabelText(/시작일/), { target: { value: '2026-12-07' } })
-    fireEvent.change(screen.getByLabelText(/마감일/), { target: { value: '2026-12-11' } })
+    fireEvent.change(screen.getByLabelText('시작일'), { target: { value: '2026-12-07' } })
+    fireEvent.change(screen.getByLabelText('마감일'), { target: { value: '2026-12-11' } })
     fireEvent.change(screen.getByLabelText(/예상 공수/), { target: { value: '3' } })
-    fireEvent.click(screen.getByText(/공동 담당 추가/))
-    fireEvent.click(screen.getByRole('checkbox', { name: /최사원/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '최사원' })) // 박대리는 기본 선택
     fireEvent.click(screen.getByText('저장'))
     const d = useAppStore.getState().data
     const parent = d.tasks.find((t) => t.title === '협업 작업' && !t.parentTaskId)
@@ -374,5 +375,53 @@ describe('구간 나누기 UI', () => {
     const children = useAppStore.getState().data.tasks.filter((t) => t.parentTaskId === r.id)
     expect(children).toHaveLength(3)
     expect(screen.getByText('하위 TASK (3)')).toBeInTheDocument()
+  })
+})
+
+describe('상위+하위 일괄 등록', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  it('하위 행을 추가하면 상위 일정 입력이 사라지고, 저장 시 상위+하위가 한 번에 생성된다', () => {
+    loginAs('박대리')
+    const choi = useAppStore.getState().data.members.find((m) => m.name === '최사원')!
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: '묶음 프로젝트' } })
+    fireEvent.click(screen.getByText('+ 하위 행 추가'))
+    fireEvent.click(screen.getByText('+ 하위 행 추가'))
+    // 상위의 일정·공수 입력은 숨고 안내가 보인다
+    expect(screen.queryByLabelText('시작일')).toBeNull()
+    expect(screen.getByText(/하위에서 자동 계산/)).toBeInTheDocument()
+    // 하위 행 입력
+    fireEvent.change(screen.getByLabelText('하위 1 제목'), { target: { value: '설계' } })
+    fireEvent.change(screen.getByLabelText('하위 1 시작일'), { target: { value: '2026-12-07' } })
+    fireEvent.change(screen.getByLabelText('하위 1 마감일'), { target: { value: '2026-12-09' } })
+    fireEvent.change(screen.getByLabelText('하위 1 공수'), { target: { value: '4' } })
+    fireEvent.change(screen.getByLabelText('하위 2 제목'), { target: { value: '구현' } })
+    fireEvent.change(screen.getByLabelText('하위 2 담당자'), { target: { value: choi.id } })
+    fireEvent.change(screen.getByLabelText('하위 2 시작일'), { target: { value: '2026-12-10' } })
+    fireEvent.change(screen.getByLabelText('하위 2 마감일'), { target: { value: '2026-12-11' } })
+    fireEvent.change(screen.getByLabelText('하위 2 공수'), { target: { value: '6' } })
+    fireEvent.click(screen.getByText('저장'))
+    const d = useAppStore.getState().data
+    const parent = d.tasks.find((t) => t.title === '묶음 프로젝트' && !t.parentTaskId)
+    expect(parent).toBeDefined()
+    const children = d.tasks.filter((t) => t.parentTaskId === parent!.id)
+    expect(children.map((c) => c.title)).toEqual(['설계', '구현'])
+    expect(children[1].assigneeId).toBe(choi.id)
+    expect(children[0].assigneeId).toBeDefined() // 기본값: 나(박대리)
+  })
+
+  it('하위 행 제목이 비면 에러가 표시되고 아무것도 생성되지 않는다', () => {
+    loginAs('박대리')
+    const before = useAppStore.getState().data.tasks.length
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: '묶음' } })
+    fireEvent.click(screen.getByText('+ 하위 행 추가'))
+    fireEvent.click(screen.getByText('저장'))
+    expect(screen.getByText(/하위 1행/)).toBeInTheDocument()
+    expect(useAppStore.getState().data.tasks.length).toBe(before)
   })
 })

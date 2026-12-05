@@ -387,3 +387,51 @@ describe('구간 나누기 (splitTask)', () => {
     expect(store.getState().splitTask(r2.id, 2).ok).toBe(false) // 공수 0.5 < 2×0.5
   })
 })
+
+describe('상위+하위 일괄 생성 (createTaskWithChildren)', () => {
+  it('상위와 하위 행들을 한 번에 생성하고 롤업된다', () => {
+    const { store } = freshStore()
+    const d = store.getState().data
+    const park = d.members.find((m) => m.name === '박대리')!
+    const choi = d.members.find((m) => m.name === '최사원')!
+    const r = store.getState().createTaskWithChildren(
+      mkInput({ title: '신규 프로젝트', estimatedHours: 1 }),
+      [
+        { title: '설계', assigneeId: park.id, startDate: '2026-12-07', endDate: '2026-12-09', estimatedHours: 4 },
+        { title: '구현', assigneeId: choi.id, startDate: '2026-12-10', endDate: '2026-12-11', estimatedHours: 6 },
+      ],
+    )
+    if (!r.ok) throw new Error(r.error)
+    const after = store.getState().data.tasks
+    const children = after.filter((t) => t.parentTaskId === r.id)
+    expect(children.map((c) => c.title)).toEqual(['설계', '구현'])
+    const view = buildTaskViews(after).find((v) => v.task.id === r.id)!
+    expect(view.estimatedHours).toBe(10)
+    expect(view.startDate).toBe('2026-12-07')
+    expect(view.endDate).toBe('2026-12-11')
+  })
+
+  it('하위 행 하나라도 유효하지 않으면 아무것도 생성되지 않는다 (원자성)', () => {
+    const { store } = freshStore()
+    const park = store.getState().data.members.find((m) => m.name === '박대리')!
+    const before = store.getState().data.tasks.length
+    const r = store.getState().createTaskWithChildren(
+      mkInput({ title: '신규 프로젝트' }),
+      [
+        { title: '설계', assigneeId: park.id, startDate: '2026-12-07', endDate: '2026-12-09', estimatedHours: 4 },
+        { title: '', assigneeId: park.id, startDate: '2026-12-10', endDate: '2026-12-11', estimatedHours: 6 },
+      ],
+    )
+    expect(r.ok).toBe(false)
+    expect(store.getState().data.tasks.length).toBe(before)
+  })
+
+  it('하위 행에 담당자가 없으면 거부', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTaskWithChildren(
+      mkInput({ title: '신규 프로젝트' }),
+      [{ title: '설계', assigneeId: undefined, startDate: '2026-12-07', endDate: '2026-12-09', estimatedHours: 4 }],
+    )
+    expect(r.ok).toBe(false)
+  })
+})

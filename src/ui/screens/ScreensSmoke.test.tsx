@@ -12,13 +12,13 @@ describe('화면 렌더 스모크', () => {
   })
   afterEach(() => cleanup())
 
-  it('파트 전체: 파트원별 탭이 기본 렌더되고 TASK별 탭으로 전환된다', () => {
+  it('파트 전체: TASK별 탭이 기본 렌더되고 파트원별 탭으로 전환된다', () => {
     render(<PartOverview />)
-    expect(screen.getByText(/파트원 \(주간 가동률\)/)).toBeInTheDocument()
-    expect(screen.getByText(/박대리/)).toBeInTheDocument()
-    fireEvent.click(screen.getByText('📋 TASK별 진행현황'))
     expect(screen.getByText('전체 상태')).toBeInTheDocument()
     expect(screen.getAllByText(/CRM 시스템 배포/).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByText('👥 파트원별 주간현황'))
+    expect(screen.getByText(/파트원 \(주간 가동률\)/)).toBeInTheDocument()
+    expect(screen.getAllByText(/박대리/).length).toBeGreaterThan(0)
   })
 
   it('템플릿 화면이 시드 템플릿을 렌더한다', () => {

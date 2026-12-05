@@ -27,6 +27,8 @@ export interface TaskInput {
   parentTaskId?: ID
 }
 
+export type ChildRowInput = Pick<TaskInput, 'title' | 'assigneeId' | 'startDate' | 'endDate' | 'estimatedHours'>
+
 export type ActionResult = { ok: true } | { ok: false; error: string }
 export type CreateResult = { ok: true; id: ID } | { ok: false; error: string }
 export interface GenResult {
@@ -81,6 +83,7 @@ export interface AppStore {
   createTask(input: TaskInput): CreateResult
   createTaskForAssignees(input: TaskInput, assigneeIds: ID[]): CreateResult
   splitTask(taskId: ID, n: number): ActionResult
+  createTaskWithChildren(input: TaskInput, children: ChildRowInput[]): CreateResult
   updateTask(id: ID, patch: Partial<TaskInput>): ActionResult
   deleteTask(id: ID): void
   toggleChecklistItem(taskId: ID, itemId: ID): void
@@ -324,6 +327,42 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
           ],
         })
         return { ok: true }
+      },
+
+      // 상위+하위 일괄 생성: 전부 검증 후 단일 커밋 (원자성)
+      createTaskWithChildren(input, childRows) {
+        const d = get().data
+        if (!d.currentPartId) return { ok: false, error: '파트를 먼저 선택하세요.' }
+        const settings = settingsOf(d.currentPartId)
+        const parentErr = validateTaskInput({ ...input, parentTaskId: undefined }, settings, d.tasks)
+        if (parentErr) return { ok: false, error: `상위: ${parentErr}` }
+        const childInputs: TaskInput[] = childRows.map((c) => ({
+          title: c.title,
+          cycleType: input.cycleType,
+          assigneeId: c.assigneeId,
+          startDate: c.startDate,
+          endDate: c.endDate,
+          estimatedHours: c.estimatedHours,
+          progress: 0,
+          checklist: [],
+        }))
+        for (let i = 0; i < childInputs.length; i++) {
+          const err = validateTaskInput(childInputs[i], settings, d.tasks)
+          if (err) return { ok: false, error: `하위 ${i + 1}행: ${err}` }
+          if (!childInputs[i].assigneeId) return { ok: false, error: `하위 ${i + 1}행: 담당자가 필요합니다.` }
+        }
+        const parentId = newId()
+        const parent: Task = {
+          id: parentId, partId: d.currentPartId, ...input,
+          checklist: [],
+          status: 'TODO', createdAt: nowISO(), updatedAt: nowISO(),
+        }
+        const children: Task[] = childInputs.map((c) => ({
+          id: newId(), partId: d.currentPartId!, parentTaskId: parentId, ...c,
+          status: 'TODO', createdAt: nowISO(), updatedAt: nowISO(),
+        }))
+        commit({ ...d, tasks: [...d.tasks, parent, ...children] })
+        return { ok: true, id: parentId }
       },
 
       updateTask(id, patch) {

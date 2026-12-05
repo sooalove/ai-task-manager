@@ -71,9 +71,18 @@ describe('저장 후 가시성 안내', () => {
   function createVia(title: string, opts?: { start?: string; end?: string; assignee?: string }) {
     fireEvent.click(screen.getByText('+ 새 TASK 등록'))
     fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: title } })
-    if (opts?.start) fireEvent.change(screen.getByLabelText(/시작일/), { target: { value: opts.start } })
-    if (opts?.end) fireEvent.change(screen.getByLabelText(/마감일/), { target: { value: opts.end } })
-    if (opts?.assignee) fireEvent.change(screen.getByLabelText(/담당자/), { target: { value: opts.assignee } })
+    if (opts?.start) fireEvent.change(screen.getByLabelText('시작일'), { target: { value: opts.start } })
+    if (opts?.end) fireEvent.change(screen.getByLabelText('마감일'), { target: { value: opts.end } })
+    if (opts?.assignee) {
+      const d = useAppStore.getState().data
+      const target = d.members.find((m) => m.id === opts.assignee)!
+      const meId = d.loggedInMemberId
+      if (meId && meId !== target.id) {
+        const meName = d.members.find((m) => m.id === meId)!.name
+        fireEvent.click(screen.getByRole('checkbox', { name: meName })) // 나 해제
+      }
+      fireEvent.click(screen.getByRole('checkbox', { name: target.name }))
+    }
     fireEvent.click(screen.getByText('저장'))
   }
 
