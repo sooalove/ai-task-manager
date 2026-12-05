@@ -296,9 +296,9 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             </label>
           )}
         </div>
-        {settings.customFields.length > 0 && (
+        {(settings.customFields ?? []).length > 0 && (
           <div className="grid grid-cols-2 gap-3">
-            {settings.customFields.map((f) => (
+            {(settings.customFields ?? []).map((f) => (
               <label key={f.id} className="flex flex-col gap-1.5">
                 <span className="field-label">
                   {f.name}{f.isHeader ? ' (구분 기준)' : ''}

@@ -1,5 +1,5 @@
 import type { AppData, Repository } from './repository'
-import { CorruptDataError, emptyData, SCHEMA_VERSION } from './repository'
+import { CorruptDataError, defaultSettings, emptyData, SCHEMA_VERSION } from './repository'
 
 export const STORAGE_KEY = 'part-task-manager'
 
@@ -13,7 +13,21 @@ export function migrate(raw: unknown): AppData {
   if (!Array.isArray(data.parts) || !Array.isArray(data.tasks)) {
     throw new CorruptDataError('필수 콜렉션 누락')
   }
-  return { ...emptyData(), ...data, schemaVersion: SCHEMA_VERSION } as AppData
+  // 옛 데이터에 없는 필드를 기본값으로 채운다 (스키마는 그대로, 필드만 추가된 경우)
+  const base = emptyData()
+  const merged = { ...base, ...data, schemaVersion: SCHEMA_VERSION } as AppData
+  return {
+    ...merged,
+    members: Array.isArray(merged.members) ? merged.members : [],
+    templates: Array.isArray(merged.templates) ? merged.templates : [],
+    capacityOverrides: Array.isArray(merged.capacityOverrides) ? merged.capacityOverrides : [],
+    settings: (Array.isArray(merged.settings) ? merged.settings : []).map((s) => ({
+      ...defaultSettings(s.partId),
+      ...s,
+      customFields: Array.isArray(s.customFields) ? s.customFields : [],
+    })),
+    tasks: merged.tasks.map((t) => ({ ...t, checklist: Array.isArray(t.checklist) ? t.checklist : [] })),
+  }
 }
 
 export class LocalStorageRepository implements Repository {

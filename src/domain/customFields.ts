@@ -2,27 +2,27 @@ import type { CustomField, ID } from '../types'
 
 export type TaskCustomValues = Record<ID, ID> | undefined
 
-export function headerFields(fields: CustomField[]): CustomField[] {
-  return fields.filter((f) => f.isHeader)
+export function headerFields(fields: CustomField[] | undefined): CustomField[] {
+  return (fields ?? []).filter((f) => f.isHeader)
 }
 
 export function fieldOptionLabel(
-  fields: CustomField[],
+  fields: CustomField[] | undefined,
   fieldId: ID,
   optionId: ID | undefined,
 ): string | null {
   if (!optionId) return null
-  return fields.find((f) => f.id === fieldId)?.options.find((o) => o.id === optionId)?.label ?? null
+  return (fields ?? []).find((f) => f.id === fieldId)?.options.find((o) => o.id === optionId)?.label ?? null
 }
 
 // 정의된 옵션 순서대로 정렬, 미지정 값은 항상 뒤로
 export function compareByField(
-  fields: CustomField[],
+  fields: CustomField[] | undefined,
   fieldId: ID,
   a: TaskCustomValues,
   b: TaskCustomValues,
 ): number {
-  const options = fields.find((f) => f.id === fieldId)?.options ?? []
+  const options = (fields ?? []).find((f) => f.id === fieldId)?.options ?? []
   const rank = (v: TaskCustomValues) => {
     const idx = options.findIndex((o) => o.id === v?.[fieldId])
     return idx === -1 ? options.length : idx

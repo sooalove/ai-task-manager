@@ -44,3 +44,35 @@ describe('LocalStorageRepository', () => {
     expect(() => importJson('not json')).toThrow(CorruptDataError)
   })
 })
+
+describe('기존 저장 데이터 마이그레이션', () => {
+  it('customFields 없는 옛 설정을 빈 배열로 채운다', () => {
+    const storage = mkStorage()
+    const legacySettings = {
+      partId: 'p1', standardDailyHours: 8, overloadThresholdHours: 8, idleThresholdHours: 5,
+      workingWeekdays: [1, 2, 3, 4, 5], holidays: [], hourUnit: 0.5,
+      varianceThresholdRatio: 0.3, dueSoonDays: 1, progressLagEnabled: true,
+      enabledCycleTypes: ['SINGLE'], cycleGenerationMode: 'MANUAL',
+      // customFields 없음 (구 버전 데이터)
+    }
+    storage.setItem('part-task-manager', JSON.stringify({
+      ...emptyData(),
+      parts: [{ id: 'p1', name: '데이터파트', createdAt: 'now' }],
+      settings: [legacySettings],
+    }))
+    const loaded = new LocalStorageRepository(storage).load()!
+    expect(loaded.settings[0].customFields).toEqual([])
+  })
+
+  it('누락된 콜렉션(members/templates 등)도 빈 배열로 복구한다', () => {
+    const storage = mkStorage()
+    storage.setItem('part-task-manager', JSON.stringify({
+      schemaVersion: 1, parts: [], tasks: [],
+    }))
+    const loaded = new LocalStorageRepository(storage).load()!
+    expect(loaded.members).toEqual([])
+    expect(loaded.templates).toEqual([])
+    expect(loaded.capacityOverrides).toEqual([])
+    expect(loaded.settings).toEqual([])
+  })
+})

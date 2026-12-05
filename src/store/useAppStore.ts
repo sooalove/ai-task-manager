@@ -257,11 +257,12 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
           isHeader: def.isHeader,
           options: def.options.map((o) => ({ id: o.id ?? newId(), label: o.label.trim() })),
         }
-        const exists = cur.customFields.some((f) => f.id === field.id)
+        const existing = cur.customFields ?? []
+        const exists = existing.some((f) => f.id === field.id)
         get().updateSettings({
           customFields: exists
-            ? cur.customFields.map((f) => (f.id === field.id ? field : f))
-            : [...cur.customFields, field],
+            ? existing.map((f) => (f.id === field.id ? field : f))
+            : [...existing, field],
         })
         return { ok: true }
       },
@@ -275,7 +276,7 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
           ...d,
           settings: [
             ...d.settings.filter((s) => s.partId !== d.currentPartId),
-            { ...cur, customFields: cur.customFields.filter((f) => f.id !== fieldId) },
+            { ...cur, customFields: (cur.customFields ?? []).filter((f) => f.id !== fieldId) },
           ],
           tasks: d.tasks.map((t) => {
             if (!t.customFields || !(fieldId in t.customFields)) return t
