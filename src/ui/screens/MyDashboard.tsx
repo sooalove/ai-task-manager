@@ -13,6 +13,9 @@ import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, STATUS_LABEL, todayISO } from '../format'
 import { usePeriod, WEEKDAY_SHORT } from '../usePeriod'
 
+// 제목 열: 화면 폭에 따라 자동 조절 (좁을 때 좁게, 넓을 때 넉넉히)
+const TITLE_COL = 'w-[clamp(120px,18vw,280px)]'
+
 function SummaryCard({ label, items, dot }: { label: string; items: TaskView[]; dot: string }) {
   const hours = items.reduce((s, v) => s + v.estimatedHours, 0)
   return (
@@ -41,6 +44,7 @@ export function MyDashboard() {
   const [hideDone, setHideDone] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [dropHover, setDropHover] = useState<string | null>(null)
+  const [collapsed, setCollapsed] = useState<Set<ID>>(new Set())
 
   if (!me) return <p className="text-sm text-ink-soft">상단에서 사용자를 선택하세요.</p>
 
@@ -103,11 +107,19 @@ export function MyDashboard() {
     setSavedId(id)
   }
 
+  const toggleCollapsed = (id: ID) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+
   const renderLeaf = (v: TaskView) => (
     <div key={v.task.id}>
       <div className="flex items-center gap-2">
         <button
-          className={`w-[180px] shrink-0 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
+          className={`${TITLE_COL} shrink-0 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
             v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : 'text-ink'
           }`}
           onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
@@ -253,26 +265,38 @@ export function MyDashboard() {
               ))}
             </div>
             {groups.length === 0 && <p className="py-8 text-center text-sm text-ink-faint">이 기간에 배정된 TASK가 없습니다.</p>}
+            <div data-testid="timeline-rows">
             {groups.map((g) =>
               g.v.isParent ? (
                 <div key={g.v.task.id} className="pt-1.5">
                   <div className="flex items-center gap-2">
-                    <button
-                      className="w-[180px] shrink-0 truncate text-left text-xs font-bold text-ink underline-offset-2 hover:underline"
-                      onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })}
-                    >{g.v.task.title}</button>
+                    <div className={`${TITLE_COL} flex shrink-0 items-center gap-1`}>
+                      <button
+                        className="btn-quiet w-4 shrink-0 rounded text-[10px] text-ink-faint"
+                        aria-label={`${g.v.task.title} 하위 ${collapsed.has(g.v.task.id) ? '펼치기' : '접기'}`}
+                        onClick={() => toggleCollapsed(g.v.task.id)}
+                      >{collapsed.has(g.v.task.id) ? '▶' : '▼'}</button>
+                      <button
+                        className="min-w-0 truncate text-left text-xs font-bold text-ink underline-offset-2 hover:underline"
+                        onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })}
+                      >{g.v.task.title}</button>
+                      <span className="shrink-0 text-[10px] text-ink-faint">({g.visible.length})</span>
+                    </div>
                     <div className="min-w-0 flex-1">
                       <TaskBar view={g.v} days={pd.days} todayISO={today} settings={settings}
                         onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })} />
                     </div>
                   </div>
-                  <div className="ml-3 border-l-2 border-line pl-2">
-                    {g.visible.map(renderLeaf)}
-                  </div>
+                  {!collapsed.has(g.v.task.id) && (
+                    <div className="ml-3 border-l-2 border-line pl-2">
+                      {g.visible.map(renderLeaf)}
+                    </div>
+                  )}
                 </div>
               ) : (
                 renderLeaf(g.visible[0])
               ))}
+            </div>
           </div>
         </div>
       </div>

@@ -107,7 +107,7 @@ export function PartMembersTab() {
         </div>
       </div>
       <div className="ui-card overflow-x-auto">
-        <div className="grid min-w-[800px]" style={{ gridTemplateColumns: `190px repeat(${pd.days.length}, minmax(0, 1fr))` }}>
+        <div className="grid min-w-[800px]" style={{ gridTemplateColumns: `clamp(150px, 16vw, 240px) repeat(${pd.days.length}, minmax(0, 1fr))` }}>
           <div className="border-b border-line bg-sunken px-3 py-2 text-xs font-semibold text-ink-soft">파트원 (가동률)</div>
           {pd.days.map((d) => (
             <div
@@ -152,7 +152,7 @@ export function PartMembersTab() {
                 {mine.map((v) => (
                   <div key={v.task.id} className="flex items-center gap-1.5">
                     <button
-                      className={`w-[200px] shrink-0 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
+                      className={`w-[clamp(120px,18vw,280px)] shrink-0 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
                         v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : ''
                       }`}
                       onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}

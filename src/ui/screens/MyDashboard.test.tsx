@@ -319,3 +319,30 @@ describe('바와 제목 분리', () => {
     expect(screen.getAllByText('분리 확인').length).toBeGreaterThan(0)
   })
 })
+
+describe('하위 TASK 접기', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    const d = makeSeed('2026-12-09')
+    const park = d.members.find((m) => m.name === '박대리')!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: park.id, currentMemberId: park.id, currentPartId: park.partId },
+      loadError: false,
+    })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('상위 그룹의 접기 버튼으로 하위 TASK를 숨기고 다시 펼친다', () => {
+    render(<MyDashboard />)
+    const timeline = () => within(screen.getByTestId('timeline-rows'))
+    expect(timeline().getAllByText(/운영 배포 및 점검/).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByLabelText('CRM 시스템 배포 하위 접기'))
+    expect(timeline().queryByText(/운영 배포 및 점검/)).toBeNull()
+    fireEvent.click(screen.getByLabelText('CRM 시스템 배포 하위 펼치기'))
+    expect(timeline().getAllByText(/운영 배포 및 점검/).length).toBeGreaterThan(0)
+  })
+})
