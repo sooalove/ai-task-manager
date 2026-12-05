@@ -7,7 +7,7 @@ const SETTINGS: PartSettings = {
   partId: 'p', standardDailyHours: 8, overloadThresholdHours: 8, idleThresholdHours: 5,
   workingWeekdays: [1, 2, 3, 4, 5], holidays: [], hourUnit: 0.5,
   varianceThresholdRatio: 0.3, dueSoonDays: 1, progressLagEnabled: true,
-  enabledCycleTypes: ['SINGLE', 'WEEKLY'], cycleGenerationMode: 'MANUAL',
+  enabledCycleTypes: ['SINGLE', 'WEEKLY'], cycleGenerationMode: 'MANUAL', customFields: [],
 }
 const WEEK = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11']
 

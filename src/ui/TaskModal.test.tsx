@@ -400,7 +400,10 @@ describe('상위+하위 일괄 등록', () => {
     fireEvent.change(screen.getByLabelText('하위 1 마감일'), { target: { value: '2026-12-09' } })
     fireEvent.change(screen.getByLabelText('하위 1 공수'), { target: { value: '4' } })
     fireEvent.change(screen.getByLabelText('하위 2 제목'), { target: { value: '구현' } })
-    fireEvent.change(screen.getByLabelText('하위 2 담당자'), { target: { value: choi.id } })
+    // 하위 2행: 기본 담당(나) 해제하고 최사원 선택
+    const park2 = useAppStore.getState().data.members.find((m) => m.name === '박대리')!
+    fireEvent.click(screen.getByLabelText(`하위 2 담당자 ${park2.name}`))
+    fireEvent.click(screen.getByLabelText(`하위 2 담당자 ${choi.name}`))
     fireEvent.change(screen.getByLabelText('하위 2 시작일'), { target: { value: '2026-12-10' } })
     fireEvent.change(screen.getByLabelText('하위 2 마감일'), { target: { value: '2026-12-11' } })
     fireEvent.change(screen.getByLabelText('하위 2 공수'), { target: { value: '6' } })

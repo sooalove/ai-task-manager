@@ -4,6 +4,7 @@ import type { ID } from '../../types'
 import { toDate, toISO } from '../../domain/dates'
 import { effortOutlook } from '../../domain/effort'
 import { buildTaskViews, flattenViews, type TaskView } from '../../domain/progress'
+import { fieldOptionLabel, headerFields } from '../../domain/customFields'
 import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { PeriodBar, dayHead } from '../components/PeriodBar'
@@ -89,6 +90,10 @@ export function MyDashboard() {
     v.status !== 'DONE' &&
     (isAtRisk(v, today, settings) || effortOutlook(v, today, settings).severity !== 'OK'))
   const memberName = (id?: string) => members.find((m) => m.id === id)?.name ?? '미배정'
+  const heads = headerFields(settings.customFields)
+  const headLabels = (v: TaskView) =>
+    heads.map((f) => fieldOptionLabel(settings.customFields, f.id, v.task.customFields?.[f.id]))
+      .filter((l): l is string => Boolean(l))
 
   // 패널에서 받은 일정을 타임라인 요일로 끌어다 놓기: 나에게 배정 + 기간 유지 이동
   const handleDrop = (e: DragEvent, date: string) => {
@@ -123,7 +128,12 @@ export function MyDashboard() {
             v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : 'text-ink'
           }`}
           onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
-        >{v.task.title}</button>
+        >
+          {headLabels(v).map((l) => (
+            <span key={l} className="mr-1 rounded bg-accent-soft px-1 py-0.5 text-[10px] font-semibold text-accent">{l}</span>
+          ))}
+          {v.task.title}
+        </button>
         <div
           className="min-w-0 flex-1"
           data-testid={`bar-drag-${v.task.id}`}

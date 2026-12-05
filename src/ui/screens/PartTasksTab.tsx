@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ID, TaskStatus } from '../../types'
 import { effortOutlook } from '../../domain/effort'
 import { buildTaskViews, hasEffortVariance, type TaskView } from '../../domain/progress'
+import { compareByField, fieldOptionLabel, headerFields } from '../../domain/customFields'
 import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
@@ -20,6 +21,7 @@ export function PartTasksTab() {
   const [assigneeFilter, setAssigneeFilter] = useState<'ALL' | string>('ALL')
   const [riskOnly, setRiskOnly] = useState(false)
   const [hideDone, setHideDone] = useState(false)
+  const [sortField, setSortField] = useState<string>('')
   const [collapsed, setCollapsed] = useState<Set<ID>>(new Set())
   const [modal, setModal] = useState<TaskModalState | null>(null)
   const [completing, setCompleting] = useState<ID | null>(null)
@@ -29,11 +31,16 @@ export function PartTasksTab() {
     v.task.assigneeId === assigneeFilter ||
     v.children.some((c) => c.task.assigneeId === assigneeFilter)
 
+  const heads = headerFields(settings.customFields)
   const views = buildTaskViews(tasks).filter((v) =>
     (statusFilter === 'ALL' || v.status === statusFilter) &&
     matchesAssignee(v) &&
     (!hideDone || v.status !== 'DONE') &&
     (!riskOnly || isAtRisk(v, today, settings) || v.children.some((c) => isAtRisk(c, today, settings))))
+
+  if (sortField) {
+    views.sort((a, b) => compareByField(settings.customFields, sortField, a.task.customFields, b.task.customFields))
+  }
 
   const toggle = (id: ID) => {
     const next = new Set(collapsed)
@@ -70,6 +77,10 @@ export function PartTasksTab() {
         ) : (
           <span className="shrink-0 text-xs text-ink-faint">{index === (total ?? 0) - 1 ? '└' : '├'}</span>
         )}
+        {heads.map((f) => {
+          const label = fieldOptionLabel(settings.customFields, f.id, v.task.customFields?.[f.id])
+          return label ? <Badge key={f.id} tone="blue">{label}</Badge> : null
+        })}
         <button
           className={`min-w-0 truncate font-semibold underline-offset-2 hover:underline ${
             v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : ''
@@ -121,6 +132,15 @@ export function PartTasksTab() {
           <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
           완료 제외
         </label>
+        {heads.length > 0 && (
+          <select className="field py-1 text-xs" value={sortField} aria-label="정렬 기준"
+            onChange={(e) => setSortField(e.target.value)}>
+            <option value="">기본 순서</option>
+            {heads.map((f) => (
+              <option key={f.id} value={f.id}>{f.name} 순</option>
+            ))}
+          </select>
+        )}
         <button className="btn btn-primary ml-auto"
           onClick={() => setModal({ mode: 'create' })}>+ 새 TASK 등록</button>
       </div>

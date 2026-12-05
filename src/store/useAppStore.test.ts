@@ -397,8 +397,8 @@ describe('상위+하위 일괄 생성 (createTaskWithChildren)', () => {
     const r = store.getState().createTaskWithChildren(
       mkInput({ title: '신규 프로젝트', estimatedHours: 1 }),
       [
-        { title: '설계', assigneeId: park.id, startDate: '2026-12-07', endDate: '2026-12-09', estimatedHours: 4 },
-        { title: '구현', assigneeId: choi.id, startDate: '2026-12-10', endDate: '2026-12-11', estimatedHours: 6 },
+        { title: '설계', assigneeIds: [park.id], startDate: '2026-12-07', endDate: '2026-12-09', estimatedHours: 4 },
+        { title: '구현', assigneeIds: [choi.id], startDate: '2026-12-10', endDate: '2026-12-11', estimatedHours: 6 },
       ],
     )
     if (!r.ok) throw new Error(r.error)
@@ -418,8 +418,8 @@ describe('상위+하위 일괄 생성 (createTaskWithChildren)', () => {
     const r = store.getState().createTaskWithChildren(
       mkInput({ title: '신규 프로젝트' }),
       [
-        { title: '설계', assigneeId: park.id, startDate: '2026-12-07', endDate: '2026-12-09', estimatedHours: 4 },
-        { title: '', assigneeId: park.id, startDate: '2026-12-10', endDate: '2026-12-11', estimatedHours: 6 },
+        { title: '설계', assigneeIds: [park.id], startDate: '2026-12-07', endDate: '2026-12-09', estimatedHours: 4 },
+        { title: '', assigneeIds: [park.id], startDate: '2026-12-10', endDate: '2026-12-11', estimatedHours: 6 },
       ],
     )
     expect(r.ok).toBe(false)
@@ -430,8 +430,71 @@ describe('상위+하위 일괄 생성 (createTaskWithChildren)', () => {
     const { store } = freshStore()
     const r = store.getState().createTaskWithChildren(
       mkInput({ title: '신규 프로젝트' }),
-      [{ title: '설계', assigneeId: undefined, startDate: '2026-12-07', endDate: '2026-12-09', estimatedHours: 4 }],
+      [{ title: '설계', assigneeIds: [], startDate: '2026-12-07', endDate: '2026-12-09', estimatedHours: 4 }],
     )
     expect(r.ok).toBe(false)
+  })
+})
+
+describe('커스텀 속성 설정', () => {
+  it('속성을 추가·수정·삭제하고, 삭제 시 TASK의 값도 정리된다', () => {
+    const { store } = freshStore()
+    store.getState().saveCustomField({
+      name: '업무구분', isHeader: true,
+      options: [{ label: '운영' }, { label: '개발' }],
+    })
+    let fields = store.getState().data.settings.find((s) => s.partId === store.getState().data.currentPartId)!.customFields
+    expect(fields).toHaveLength(1)
+    expect(fields[0]).toMatchObject({ name: '업무구분', isHeader: true })
+    expect(fields[0].options.map((o) => o.label)).toEqual(['운영', '개발'])
+
+    // TASK에 값 지정
+    const r = store.getState().createTask(mkInput({ title: '값 있는 작업' }))
+    if (!r.ok) throw new Error(r.error)
+    store.getState().updateTask(r.id, { customFields: { [fields[0].id]: fields[0].options[1].id } })
+    expect(store.getState().data.tasks.find((t) => t.id === r.id)!.customFields)
+      .toEqual({ [fields[0].id]: fields[0].options[1].id })
+
+    // 수정: 이름·헤더 여부 변경
+    store.getState().saveCustomField({ id: fields[0].id, name: '구분', isHeader: false, options: fields[0].options })
+    fields = store.getState().data.settings.find((s) => s.partId === store.getState().data.currentPartId)!.customFields
+    expect(fields[0]).toMatchObject({ name: '구분', isHeader: false })
+
+    // 삭제: TASK 값도 함께 제거
+    store.getState().deleteCustomField(fields[0].id)
+    expect(store.getState().data.settings.find((s) => s.partId === store.getState().data.currentPartId)!.customFields).toHaveLength(0)
+    expect(store.getState().data.tasks.find((t) => t.id === r.id)!.customFields).toEqual({})
+  })
+})
+
+describe('하위 멀티 담당 일괄 생성', () => {
+  it('하위 행에 담당자 여러 명이면 담당자별 하위 TASK로 쪼개진다', () => {
+    const { store } = freshStore()
+    const d = store.getState().data
+    const park = d.members.find((m) => m.name === '박대리')!
+    const choi = d.members.find((m) => m.name === '최사원')!
+    const r = store.getState().createTaskWithChildren(
+      mkInput({ title: '묶음', estimatedHours: 1 }),
+      [{ title: '공동 작업', assigneeIds: [park.id, choi.id], startDate: '2026-12-07', endDate: '2026-12-09', estimatedHours: 4 }],
+    )
+    if (!r.ok) throw new Error(r.error)
+    const children = store.getState().data.tasks.filter((t) => t.parentTaskId === r.id)
+    expect(children).toHaveLength(2)
+    expect(children.map((c) => c.assigneeId).sort()).toEqual([park.id, choi.id].sort())
+    expect(children.map((c) => c.estimatedHours)).toEqual([2, 2])
+    expect(children.every((c) => c.title === '공동 작업')).toBe(true)
+  })
+
+  it('날짜 미지정 하위 행은 상위 기본 일정을 쓴다', () => {
+    const { store } = freshStore()
+    const park = store.getState().data.members.find((m) => m.name === '박대리')!
+    const r = store.getState().createTaskWithChildren(
+      mkInput({ title: '묶음', startDate: '2026-12-07', endDate: '2026-12-11' }),
+      [{ title: '날짜 없음', assigneeIds: [park.id], startDate: '', endDate: '', estimatedHours: 2 }],
+    )
+    if (!r.ok) throw new Error(r.error)
+    const child = store.getState().data.tasks.find((t) => t.parentTaskId === r.id)!
+    expect(child.startDate).toBe('2026-12-07')
+    expect(child.endDate).toBe('2026-12-11')
   })
 })

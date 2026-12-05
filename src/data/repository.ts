@@ -32,6 +32,7 @@ export function defaultSettings(partId: ID): PartSettings {
     progressLagEnabled: true,
     enabledCycleTypes: [...CYCLE_TYPES],
     cycleGenerationMode: 'MANUAL',
+    customFields: [],
   }
 }
 

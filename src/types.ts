@@ -22,6 +22,18 @@ export interface Member {
   passwordHash?: string // 간이 로그인용 SHA-256 (보안 아님 — 실수 방지 수준)
 }
 
+export interface CustomFieldOption {
+  id: ID
+  label: string
+}
+
+export interface CustomField {
+  id: ID
+  name: string
+  options: CustomFieldOption[]
+  isHeader: boolean // TASK 구분 기준 — 제목 앞에 표시하고 정렬 기준으로 쓸 수 있음
+}
+
 export interface ChecklistItem {
   id: ID
   text: string
@@ -45,6 +57,7 @@ export interface Task {
   actualHours?: number
   progress: number // 0~100 수동값. 체크리스트/롤업이 있으면 파생값이 우선
   checklist: ChecklistItem[]
+  customFields?: Record<ID, ID> // 속성 id → 선택한 옵션 id
   createdAt: string
   updatedAt: string
 }
@@ -101,4 +114,5 @@ export interface PartSettings {
   progressLagEnabled: boolean // 기본 true
   enabledCycleTypes: CycleType[]
   cycleGenerationMode: 'MANUAL'
+  customFields: CustomField[]
 }

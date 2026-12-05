@@ -50,3 +50,28 @@ describe('TASK별 탭 완료 제외', () => {
     expect(screen.queryByText(/배포 계획서 작성/)).toBeNull()
   })
 })
+
+describe('커스텀 속성 end-to-end', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => cleanup())
+
+  it('설정에서 구분 기준 속성을 만들면 TASK별 탭에 정렬 기준이 생기고 배지가 보인다', () => {
+    // 속성 정의 + 기존 TASK에 값 지정
+    const r = useAppStore.getState().saveCustomField({
+      name: '업무구분', isHeader: true, options: [{ label: '운영' }, { label: '개발' }],
+    })
+    expect(r).toMatchObject({ ok: true })
+    const d = useAppStore.getState().data
+    const field = d.settings.find((s) => s.partId === d.currentPartId)!.customFields[0]
+    const crm = d.tasks.find((t) => t.title === 'CRM 시스템 배포')!
+    useAppStore.getState().updateTask(crm.id, { customFields: { [field.id]: field.options[1].id } })
+
+    render(<PartOverview />)
+    expect(screen.getByLabelText('정렬 기준')).toBeInTheDocument()
+    expect(screen.getAllByText('개발').length).toBeGreaterThan(0) // 제목 앞 배지
+    fireEvent.change(screen.getByLabelText('정렬 기준'), { target: { value: field.id } })
+    expect(screen.getAllByText(/CRM 시스템 배포/).length).toBeGreaterThan(0)
+  })
+})

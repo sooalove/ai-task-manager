@@ -8,8 +8,9 @@ import { makeSeed } from '../data/seed'
 import { leafProgress } from '../domain/progress'
 import { instantiateTemplate, nextPeriod, refineTemplate, type Period } from '../domain/recurrence'
 import { divideHours, splitPeriod } from '../domain/effort'
+import { validateFieldDef } from '../domain/customFields'
 import type {
-  CapacityLabel, ChecklistItem, CycleType, ID, Member,
+  CapacityLabel, ChecklistItem, CustomField, CycleType, ID, Member,
   PartSettings, Task, TaskStatus, TaskTemplate,
 } from '../types'
 
@@ -24,10 +25,17 @@ export interface TaskInput {
   estimatedHours: number
   progress: number
   checklist: ChecklistItem[]
+  customFields?: Record<ID, ID>
   parentTaskId?: ID
 }
 
-export type ChildRowInput = Pick<TaskInput, 'title' | 'assigneeId' | 'startDate' | 'endDate' | 'estimatedHours'>
+export interface ChildRowInput {
+  title: string
+  assigneeIds: ID[] // 여러 명이면 담당자별로 쪼갠다
+  startDate: string // '' 이면 상위 일정 사용
+  endDate: string
+  estimatedHours: number
+}
 
 export type ActionResult = { ok: true } | { ok: false; error: string }
 export type CreateResult = { ok: true; id: ID } | { ok: false; error: string }
@@ -84,6 +92,8 @@ export interface AppStore {
   createTaskForAssignees(input: TaskInput, assigneeIds: ID[]): CreateResult
   splitTask(taskId: ID, n: number): ActionResult
   createTaskWithChildren(input: TaskInput, children: ChildRowInput[]): CreateResult
+  saveCustomField(def: { id?: ID; name: string; isHeader: boolean; options: { id?: ID; label: string }[] }): ActionResult
+  deleteCustomField(fieldId: ID): void
   updateTask(id: ID, patch: Partial<TaskInput>): ActionResult
   deleteTask(id: ID): void
   toggleChecklistItem(taskId: ID, itemId: ID): void
@@ -235,6 +245,47 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         })
       },
 
+      saveCustomField(def) {
+        const d = get().data
+        if (!d.currentPartId) return { ok: false, error: '파트를 먼저 선택하세요.' }
+        const err = validateFieldDef(def)
+        if (err) return { ok: false, error: err }
+        const cur = settingsOf(d.currentPartId)
+        const field: CustomField = {
+          id: def.id ?? newId(),
+          name: def.name.trim(),
+          isHeader: def.isHeader,
+          options: def.options.map((o) => ({ id: o.id ?? newId(), label: o.label.trim() })),
+        }
+        const exists = cur.customFields.some((f) => f.id === field.id)
+        get().updateSettings({
+          customFields: exists
+            ? cur.customFields.map((f) => (f.id === field.id ? field : f))
+            : [...cur.customFields, field],
+        })
+        return { ok: true }
+      },
+
+      deleteCustomField(fieldId) {
+        const d = get().data
+        if (!d.currentPartId) return
+        const cur = settingsOf(d.currentPartId)
+        // 설정에서 제거하고 TASK에 남은 값도 정리
+        commit({
+          ...d,
+          settings: [
+            ...d.settings.filter((s) => s.partId !== d.currentPartId),
+            { ...cur, customFields: cur.customFields.filter((f) => f.id !== fieldId) },
+          ],
+          tasks: d.tasks.map((t) => {
+            if (!t.customFields || !(fieldId in t.customFields)) return t
+            const rest = { ...t.customFields }
+            delete rest[fieldId]
+            return { ...t, customFields: rest, updatedAt: nowISO() }
+          }),
+        })
+      },
+
       createTask(input) {
         const d = get().data
         if (!d.currentPartId) return { ok: false, error: '파트를 먼저 선택하세요.' }
@@ -336,20 +387,31 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         const settings = settingsOf(d.currentPartId)
         const parentErr = validateTaskInput({ ...input, parentTaskId: undefined }, settings, d.tasks)
         if (parentErr) return { ok: false, error: `상위: ${parentErr}` }
-        const childInputs: TaskInput[] = childRows.map((c) => ({
-          title: c.title,
-          cycleType: input.cycleType,
-          assigneeId: c.assigneeId,
-          startDate: c.startDate,
-          endDate: c.endDate,
-          estimatedHours: c.estimatedHours,
-          progress: 0,
-          checklist: [],
-        }))
-        for (let i = 0; i < childInputs.length; i++) {
-          const err = validateTaskInput(childInputs[i], settings, d.tasks)
+        // 하위 행: 담당자 여러 명이면 담당자별로 쪼개고 공수를 균등 분할, 날짜 미지정은 상위 일정 사용
+        const childInputs: TaskInput[] = []
+        for (let i = 0; i < childRows.length; i++) {
+          const c = childRows[i]
+          const ids = [...new Set(c.assigneeIds.filter(Boolean))]
+          if (ids.length === 0) return { ok: false, error: `하위 ${i + 1}행: 담당자가 필요합니다.` }
+          if (c.estimatedHours < ids.length * settings.hourUnit) {
+            return { ok: false, error: `하위 ${i + 1}행: 담당자 ${ids.length}명에 나누려면 최소 ${ids.length * settings.hourUnit}h가 필요합니다.` }
+          }
+          const shares = divideHours(c.estimatedHours, ids.length, settings.hourUnit)
+          ids.forEach((assigneeId, k) => {
+            childInputs.push({
+              title: c.title,
+              cycleType: input.cycleType,
+              assigneeId,
+              startDate: c.startDate || input.startDate,
+              endDate: c.endDate || input.endDate,
+              estimatedHours: shares[k],
+              progress: 0,
+              checklist: [],
+              customFields: input.customFields,
+            })
+          })
+          const err = validateTaskInput(childInputs[childInputs.length - 1], settings, d.tasks)
           if (err) return { ok: false, error: `하위 ${i + 1}행: ${err}` }
-          if (!childInputs[i].assigneeId) return { ok: false, error: `하위 ${i + 1}행: 담당자가 필요합니다.` }
         }
         const parentId = newId()
         const parent: Task = {
@@ -380,6 +442,7 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
           estimatedHours: patch.estimatedHours ?? prev.estimatedHours,
           progress: patch.progress ?? prev.progress,
           checklist: patch.checklist ?? prev.checklist,
+          customFields: 'customFields' in patch ? patch.customFields : prev.customFields,
           parentTaskId: prev.parentTaskId, // 계층 이동은 1차 미지원
         }
         const err = validateTaskInput(merged, settingsOf(prev.partId), d.tasks)

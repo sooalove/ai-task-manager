@@ -68,16 +68,23 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   const [checklist, setChecklist] = useState<ChecklistItem[]>(editing?.checklist ?? prefill?.checklist ?? [])
   const [newItem, setNewItem] = useState('')
   const [splitN, setSplitN] = useState(2)
+  const [customValues, setCustomValues] = useState<Record<string, string>>(
+    editing?.customFields ?? prefill?.customFields ?? {},
+  )
   // 상위+하위 일괄 입력용 하위 행
   const [childRows, setChildRows] = useState<ChildRow[]>([])
   const [error, setError] = useState<string | null>(null)
 
   const hasChildRows = isComposeMode && childRows.length > 0
+  const multiAssigned = isComposeMode && selectedAssignees.length >= 2
   const enabledCycles = CYCLE_TYPES.filter((c) => settings.enabledCycleTypes.includes(c))
 
   const toggleAssignee = (id: string) =>
-    setSelectedAssignees((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id])
+    setSelectedAssignees((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      if (next.length >= 2) setChildRows([]) // 멀티 담당과 하위 구성은 상호배타
+      return next
+    })
 
   const changeStartDate = (v: string) => {
     setStartDate(v)
@@ -120,7 +127,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
     setChildRows((rows) => [...rows, {
       key: crypto.randomUUID(),
       title: '',
-      assigneeId: store.data.loggedInMemberId ?? store.data.currentMemberId ?? '',
+      assigneeIds: [store.data.loggedInMemberId ?? store.data.currentMemberId ?? ''].filter(Boolean),
       startDate,
       endDate,
       estimatedHours: 1,
@@ -138,6 +145,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       title, description: description || undefined, prerequisites: prerequisites || undefined,
       cycleType, assigneeId: assigneeId || undefined,
       startDate, endDate, estimatedHours, progress, checklist,
+      customFields: Object.fromEntries(Object.entries(customValues).filter(([, v]) => v)),
     }
     if (editing) {
       const result = store.updateTask(editing.id, input)
@@ -165,7 +173,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
           checklist: [],
           parentTaskId: undefined,
         },
-        childRows.map(({ key: _key, ...row }) => ({ ...row, assigneeId: row.assigneeId || undefined })),
+        childRows.map(({ key: _key, ...row }) => row),
       )
       if (!result.ok) {
         setError(result.error)
@@ -288,9 +296,27 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             </label>
           )}
         </div>
+        {settings.customFields.length > 0 && (
+          <div className="grid grid-cols-2 gap-3">
+            {settings.customFields.map((f) => (
+              <label key={f.id} className="flex flex-col gap-1.5">
+                <span className="field-label">
+                  {f.name}{f.isHeader ? ' (구분 기준)' : ''}
+                </span>
+                <select className="field" value={customValues[f.id] ?? ''}
+                  onChange={(e) => setCustomValues((prev) => ({ ...prev, [f.id]: e.target.value }))}>
+                  <option value="">미지정</option>
+                  {f.options.map((o) => (
+                    <option key={o.id} value={o.id}>{o.label}</option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        )}
         {isComposeMode && !hasChildRows && (
           <div className="flex flex-col gap-1.5">
-            <span className="field-label">담당자 — 여러 명 선택 시 공수를 균등 분할해 하위 TASK로 나눕니다</span>
+            <span className="field-label">담당자 — 2명 이상 선택 시 담당자별 단독 TASK로 분할 생성 (하위 구성 불가)</span>
             <div className="flex flex-wrap gap-x-3 gap-y-1.5 rounded-ctl border border-line bg-sunken p-2.5">
               {members.map((m) => (
                 <label key={m.id} className="flex cursor-pointer items-center gap-1.5">
@@ -405,36 +431,66 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
           <div className="flex flex-col gap-2 rounded-ctl border border-accent-soft p-3">
             <div className="flex items-center justify-between">
               <span className="field-label text-accent">② 하위 TASK로 구성 (선택)</span>
-              <button type="button" className="btn btn-ghost px-2 py-0.5 text-xs" onClick={addChildRow}>
+              <button type="button" className="btn btn-ghost px-2 py-0.5 text-xs"
+                disabled={multiAssigned}
+                title={multiAssigned ? '담당자를 2명 이상 선택하면 담당자별 단독 TASK로 생성됩니다.' : undefined}
+                onClick={addChildRow}>
                 + 하위 행 추가
               </button>
             </div>
+            {multiAssigned && (
+              <p className="text-[11px] text-ink-faint">
+                담당자 {selectedAssignees.length}명이 선택되어 담당자별 단독 TASK로 생성됩니다. 하위 구성은 사용할 수 없습니다.
+              </p>
+            )}
             {childRows.length > 0 && (
               <>
-                <div className="grid grid-cols-[minmax(0,1fr)_104px_124px_124px_72px_28px] gap-1.5 px-0.5 text-[11px] text-ink-faint">
-                  <span>제목</span><span>담당자</span><span>시작일</span><span>마감일</span><span>공수(h)</span><span />
-                </div>
                 {childRows.map((row, i) => (
-                  <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_104px_124px_124px_72px_28px] items-center gap-1.5">
-                    <input aria-label={`하위 ${i + 1} 제목`} className="field py-1" value={row.title}
-                      onChange={(e) => updateChildRow(row.key, { title: e.target.value })} />
-                    <select aria-label={`하위 ${i + 1} 담당자`} className="field py-1" value={row.assigneeId ?? ''}
-                      onChange={(e) => updateChildRow(row.key, { assigneeId: e.target.value })}>
-                      <option value="">미배정</option>
+                  <div key={row.key} className="flex flex-col gap-1.5 rounded-ctl border border-line bg-surface p-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="shrink-0 text-[11px] font-semibold text-ink-faint">{i + 1}</span>
+                      <input aria-label={`하위 ${i + 1} 제목`} className="field flex-1 py-1" placeholder="하위 TASK 제목"
+                        value={row.title}
+                        onChange={(e) => updateChildRow(row.key, { title: e.target.value })} />
+                      <button type="button" aria-label={`하위 ${i + 1} 삭제`}
+                        className="btn-quiet shrink-0 rounded px-1.5 text-xs hover:text-risk-text"
+                        onClick={() => removeChildRow(row.key)}>✕</button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                      <span className="text-ink-faint">담당자 (필수·복수 선택 시 분할)</span>
                       {members.map((m) => (
-                        <option key={m.id} value={m.id}>{m.name}</option>
+                        <label key={m.id} className="flex cursor-pointer items-center gap-1">
+                          <input type="checkbox"
+                            aria-label={`하위 ${i + 1} 담당자 ${m.name}`}
+                            checked={row.assigneeIds.includes(m.id)}
+                            onChange={() => updateChildRow(row.key, {
+                              assigneeIds: row.assigneeIds.includes(m.id)
+                                ? row.assigneeIds.filter((x) => x !== m.id)
+                                : [...row.assigneeIds, m.id],
+                            })} />
+                          {m.name}
+                        </label>
                       ))}
-                    </select>
-                    <input type="date" aria-label={`하위 ${i + 1} 시작일`} className="field py-1" value={row.startDate}
-                      onChange={(e) => updateChildRow(row.key, { startDate: e.target.value })} />
-                    <input type="date" aria-label={`하위 ${i + 1} 마감일`} className="field py-1" value={row.endDate}
-                      onChange={(e) => updateChildRow(row.key, { endDate: e.target.value })} />
-                    <input type="number" aria-label={`하위 ${i + 1} 공수`} step={settings.hourUnit} min={settings.hourUnit}
-                      className="field py-1" value={row.estimatedHours}
-                      onChange={(e) => updateChildRow(row.key, { estimatedHours: Number(e.target.value) })} />
-                    <button type="button" aria-label={`하위 ${i + 1} 삭제`}
-                      className="btn-quiet rounded px-1 text-xs hover:text-risk-text"
-                      onClick={() => removeChildRow(row.key)}>✕</button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <input type="date" aria-label={`하위 ${i + 1} 시작일`} className="field w-[130px] py-1" value={row.startDate}
+                        onChange={(e) => updateChildRow(row.key, { startDate: e.target.value })} />
+                      <span className="text-ink-faint">~</span>
+                      <input type="date" aria-label={`하위 ${i + 1} 마감일`} className="field w-[130px] py-1" value={row.endDate}
+                        onChange={(e) => updateChildRow(row.key, { endDate: e.target.value })} />
+                      <button type="button" className="chip px-2"
+                        onClick={() => updateChildRow(row.key, { startDate: '', endDate: '' })}>일자 미지정</button>
+                      <label className="ml-auto flex items-center gap-1">
+                        공수
+                        <input type="number" aria-label={`하위 ${i + 1} 공수`} step={settings.hourUnit} min={settings.hourUnit}
+                          className="field w-[72px] py-1" value={row.estimatedHours}
+                          onChange={(e) => updateChildRow(row.key, { estimatedHours: Number(e.target.value) })} />
+                        h
+                      </label>
+                    </div>
+                    {!row.startDate && !row.endDate && (
+                      <p className="text-[11px] text-ink-faint">일자 미지정 — 저장 시 상위 기간({startDate} ~ {endDate})을 사용합니다.</p>
+                    )}
                   </div>
                 ))}
               </>
