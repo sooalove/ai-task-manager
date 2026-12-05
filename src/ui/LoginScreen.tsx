@@ -30,7 +30,7 @@ export function LoginScreen() {
       <div className="animate-pop-in flex flex-col items-center gap-3 text-center">
         <BrandMark size={44} className="drop-shadow-sm" />
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">파트 일정·리소스 관리</h1>
+          <h1 className="text-2xl font-bold tracking-tight">업무 일정·리소스 관리</h1>
           <p className="mt-1.5 text-sm text-ink-soft">사용할 파트와 본인 이름을 선택해 로그인하세요.</p>
         </div>
       </div>

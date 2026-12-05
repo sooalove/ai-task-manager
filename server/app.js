@@ -1,0 +1,174 @@
+// REST API + 정적 파일 서빙 — 외부 의존성 없이 Node 내장 http만 사용
+import { createServer } from 'node:http'
+import { readFile, stat } from 'node:fs/promises'
+import { extname, join, normalize } from 'node:path'
+import {
+  applyOps, checkLogin, createSession, dropSession, dropSessionsOf, hasPassword,
+  isEmpty, memberIdForToken, newId, openDb, readState, setPassword, stateVersion,
+} from './db.js'
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2', '.map': 'application/json',
+}
+
+const json = (res, status, body) => {
+  const text = JSON.stringify(body)
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(text)
+}
+
+async function readBody(req, limitBytes = 8 * 1024 * 1024) {
+  const chunks = []
+  let size = 0
+  for await (const c of req) {
+    size += c.length
+    if (size > limitBytes) throw new Error('요청 본문이 너무 큽니다.')
+    chunks.push(c)
+  }
+  if (chunks.length === 0) return {}
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
+const bearer = (req) => {
+  const h = req.headers.authorization ?? ''
+  return h.startsWith('Bearer ') ? h.slice(7) : null
+}
+
+export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
+  const db = openDb(dbFile)
+
+  const handlers = {
+    'GET /api/health': async (_req, res) => json(res, 200, { ok: true, empty: isEmpty(db) }),
+
+    // 최초 1회: 파트와 파트장을 만든다 (구성원이 하나도 없을 때만 허용)
+    'POST /api/setup': async (req, res) => {
+      if (!isEmpty(db)) return json(res, 409, { error: '이미 초기화된 서버입니다.' })
+      const { partName, leaderName, password } = await readBody(req)
+      if (!partName?.trim() || !leaderName?.trim()) return json(res, 400, { error: '파트 이름과 파트장 이름이 필요합니다.' })
+      if (!password || password.length < 4) return json(res, 400, { error: '비밀번호는 4자 이상이어야 합니다.' })
+      const partId = newId()
+      const memberId = newId()
+      const now = new Date().toISOString()
+      applyOps(db, [
+        { op: 'upsert', collection: 'parts', id: partId, data: { id: partId, name: partName.trim(), createdAt: now } },
+        { op: 'upsert', collection: 'members', id: memberId, data: { id: memberId, partId, name: leaderName.trim(), role: 'LEADER' } },
+      ])
+      setPassword(db, memberId, password)
+      const session = createSession(db, memberId)
+      return json(res, 200, { token: session.token, memberId, partId })
+    },
+
+    // 로그인 가능한 구성원 목록 (이름만 — 비밀번호 유무 포함)
+    'GET /api/members': async (_req, res) => {
+      const state = readState(db)
+      return json(res, 200, {
+        members: state.members.map((m) => ({
+          id: m.id, partId: m.partId, name: m.name, role: m.role, hasPassword: m.hasPassword,
+        })),
+        parts: state.parts.map((p) => ({ id: p.id, name: p.name })),
+      })
+    },
+
+    'POST /api/auth/login': async (req, res) => {
+      const { memberId, password } = await readBody(req)
+      if (!memberId) return json(res, 400, { error: '구성원을 선택하세요.' })
+      if (!hasPassword(db, memberId)) {
+        return json(res, 403, { error: '비밀번호가 설정되지 않은 계정입니다. 파트장에게 초기 비밀번호를 요청하세요.' })
+      }
+      if (!checkLogin(db, memberId, password)) return json(res, 401, { error: '비밀번호가 일치하지 않습니다.' })
+      const session = createSession(db, memberId)
+      return json(res, 200, { token: session.token, memberId })
+    },
+
+    'POST /api/auth/logout': async (req, res) => {
+      const token = bearer(req)
+      if (token) dropSession(db, token)
+      return json(res, 200, { ok: true })
+    },
+  }
+
+  // 인증이 필요한 경로
+  const authed = {
+    'GET /api/auth/me': async (_req, res, memberId) => json(res, 200, { memberId }),
+
+    'GET /api/state': async (_req, res, memberId) =>
+      json(res, 200, { version: stateVersion(db), memberId, state: readState(db) }),
+
+    // 변경분만 보낸다 — 서로 다른 항목을 고친 두 사람의 작업이 모두 남는다
+    'POST /api/ops': async (req, res) => {
+      const { ops } = await readBody(req)
+      if (!Array.isArray(ops)) return json(res, 400, { error: 'ops 배열이 필요합니다.' })
+      if (ops.length === 0) return json(res, 200, { version: stateVersion(db), state: readState(db) })
+      try {
+        const version = applyOps(db, ops)
+        return json(res, 200, { version, state: readState(db) })
+      } catch (e) {
+        return json(res, 400, { error: String(e.message ?? e) })
+      }
+    },
+
+    // 비밀번호 설정/해제: 본인 또는 파트장
+    'POST /api/members/password': async (req, res, actorId) => {
+      const { memberId, password } = await readBody(req)
+      const state = readState(db)
+      const actor = state.members.find((m) => m.id === actorId)
+      const target = state.members.find((m) => m.id === memberId)
+      if (!target) return json(res, 404, { error: '구성원을 찾을 수 없습니다.' })
+      const isSelf = actorId === memberId
+      const isLeaderOfPart = actor?.role === 'LEADER' && actor.partId === target.partId
+      if (!isSelf && !isLeaderOfPart) return json(res, 403, { error: '본인 또는 파트장만 변경할 수 있습니다.' })
+      if (password !== null && (!password || password.length < 4)) {
+        return json(res, 400, { error: '비밀번호는 4자 이상이어야 합니다.' })
+      }
+      setPassword(db, memberId, password)
+      if (!isSelf) dropSessionsOf(db, memberId) // 초기화 시 기존 세션 종료
+      return json(res, 200, { ok: true })
+    },
+  }
+
+  const serveStatic = async (req, res) => {
+    if (!staticDir) return json(res, 404, { error: 'not found' })
+    const urlPath = decodeURIComponent((req.url ?? '/').split('?')[0])
+    const rel = normalize(urlPath).replace(/^(\.\.[/\\])+/, '')
+    let file = join(staticDir, rel)
+    try {
+      const s = await stat(file)
+      if (s.isDirectory()) file = join(file, 'index.html')
+    } catch {
+      file = join(staticDir, 'index.html') // SPA 폴백
+    }
+    try {
+      const body = await readFile(file)
+      const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'
+      const cache = file.includes(`${'/assets/'}`) ? 'public, max-age=31536000, immutable' : 'no-cache'
+      res.writeHead(200, { 'content-type': type, 'cache-control': cache })
+      res.end(body)
+    } catch {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+      res.end('not found')
+    }
+  }
+
+  const server = createServer(async (req, res) => {
+    const method = req.method ?? 'GET'
+    const path = (req.url ?? '/').split('?')[0]
+    const key = `${method} ${path}`
+    try {
+      if (handlers[key]) return await handlers[key](req, res)
+      if (authed[key]) {
+        const memberId = memberIdForToken(db, bearer(req))
+        if (!memberId) return json(res, 401, { error: '로그인이 필요합니다.' })
+        return await authed[key](req, res, memberId)
+      }
+      if (path.startsWith('/api/')) return json(res, 404, { error: 'not found' })
+      return await serveStatic(req, res)
+    } catch (e) {
+      return json(res, 500, { error: String(e?.message ?? e) })
+    }
+  })
+
+  return { server, db }
+}

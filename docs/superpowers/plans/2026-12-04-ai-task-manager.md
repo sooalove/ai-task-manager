@@ -8,11 +8,11 @@
 
 **Tech Stack:** React 19 + TypeScript + Vite, Tailwind CSS v4 (`@tailwindcss/vite` 플러그인), Zustand(`create<T>()()` 커리드 폼), date-fns, Vitest + @testing-library/react(jsdom).
 
-**Spec:** `docs/superpowers/specs/2026-12-04-part-task-manager-design.md` — 본 계획의 모든 규칙·수치는 이 스펙에서 온다. 실행자는 스펙을 먼저 읽을 것.
+**Spec:** `docs/superpowers/specs/2026-12-04-ai-task-manager-design.md` — 본 계획의 모든 규칙·수치는 이 스펙에서 온다. 실행자는 스펙을 먼저 읽을 것.
 
 ## Global Constraints
 
-- 프로젝트 루트는 `/Users/kiyoungkim/dev/part-task-manager` (git 저장소 초기화됨; 2026-12-04 iCloud 파일 퇴거 문제로 ~/Documents/AIS에서 이동). 모든 경로는 이 루트 기준.
+- 프로젝트 루트는 `/Users/kiyoungkim/dev/ai-task-manager` (git 저장소 초기화됨; 2026-12-04 iCloud 파일 퇴거 문제로 ~/Documents/AIS에서 이동). 모든 경로는 이 루트 기준.
 - 모든 날짜는 `'yyyy-MM-dd'` 문자열(ISO). 문자열 비교(`a <= b`)가 날짜 비교와 동치임을 활용한다.
 - 모든 UI 문구는 한국어.
 - 파생값(상위 롤업, 지연 임박, 공수 편차)은 절대 저장하지 않는다 — 조회 시점 계산만.
@@ -70,7 +70,7 @@ src/
 - [ ] **Step 1: npm 초기화 및 의존성 설치**
 
 ```bash
-cd /Users/kiyoungkim/Documents/AIS/part-task-manager
+cd /Users/kiyoungkim/Documents/AIS/ai-task-manager
 npm init -y
 npm i react react-dom zustand date-fns
 npm i -D vite @vitejs/plugin-react typescript @types/react @types/react-dom vitest jsdom @testing-library/react @testing-library/jest-dom tailwindcss @tailwindcss/vite
@@ -82,7 +82,7 @@ npm i -D vite @vitejs/plugin-react typescript @types/react @types/react-dom vite
 
 ```json
 {
-  "name": "part-task-manager",
+  "name": "ai-task-manager",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -1306,7 +1306,7 @@ Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>"
   - `class CorruptDataError extends Error`
   - `interface Repository { load(): AppData | null; save(data: AppData): void }` — load가 null이면 "저장된 것 없음"(시드 투입), CorruptDataError를 던지면 "손상"(덮어쓰기 금지)
 - Produces (`localStorageRepository.ts`):
-  - `const STORAGE_KEY = 'part-task-manager'`
+  - `const STORAGE_KEY = 'ai-task-manager'`
   - `migrate(raw: unknown): AppData` — 버전 검사 + 콜렉션 존재 검사, 이후 버전업 시 단계별 마이그레이션을 쌓는 자리
   - `class LocalStorageRepository implements Repository` — `constructor(storage: Storage, key = STORAGE_KEY)`
   - `exportJson(data: AppData): string`, `importJson(text: string): AppData`
@@ -1345,13 +1345,13 @@ describe('LocalStorageRepository', () => {
 
   it('JSON 파싱 실패 → CorruptDataError (빈 상태로 덮어쓰지 않도록 호출자에 알림)', () => {
     const storage = mkStorage()
-    storage.setItem('part-task-manager', '{{{broken')
+    storage.setItem('ai-task-manager', '{{{broken')
     expect(() => new LocalStorageRepository(storage).load()).toThrow(CorruptDataError)
   })
 
   it('알 수 없는 상위 스키마 버전 → CorruptDataError', () => {
     const storage = mkStorage()
-    storage.setItem('part-task-manager', JSON.stringify({ ...emptyData(), schemaVersion: SCHEMA_VERSION + 1 }))
+    storage.setItem('ai-task-manager', JSON.stringify({ ...emptyData(), schemaVersion: SCHEMA_VERSION + 1 }))
     expect(() => new LocalStorageRepository(storage).load()).toThrow(CorruptDataError)
   })
 
@@ -1426,7 +1426,7 @@ export interface Repository {
 import type { AppData, Repository } from './repository'
 import { CorruptDataError, emptyData, SCHEMA_VERSION } from './repository'
 
-export const STORAGE_KEY = 'part-task-manager'
+export const STORAGE_KEY = 'ai-task-manager'
 
 export function migrate(raw: unknown): AppData {
   if (typeof raw !== 'object' || raw === null) throw new CorruptDataError('루트가 객체가 아님')
@@ -3894,9 +3894,9 @@ Run: `npm run build` → PASS
 
 `README.md`:
 ```markdown
-# 파트 일정·리소스 관리 (part-task-manager)
+# 파트 일정·리소스 관리 (ai-task-manager)
 
-공수(Hour) 기반 파트 업무 관리 프로토타입. 상세 설계: `docs/superpowers/specs/2026-12-04-part-task-manager-design.md`
+공수(Hour) 기반 파트 업무 관리 프로토타입. 상세 설계: `docs/superpowers/specs/2026-12-04-ai-task-manager-design.md`
 
 ## 실행
 

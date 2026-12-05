@@ -3,6 +3,7 @@ import type { CycleType } from '../../types'
 import { CYCLE_TYPES } from '../../types'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { CYCLE_LABEL } from '../format'
+import { isServerMode, serverSetPassword } from '../../data/backend'
 
 type Note = { text: string; tone: 'ok' | 'error' } | null
 
@@ -68,6 +69,12 @@ export function SettingsScreen() {
   const [backupNote, setBackupNote] = useState<Note>(null)
 
   const me = store.data.members.find((m) => m.id === store.data.loggedInMemberId)
+  // 서버 모드: 비밀번호는 서버가 보관한다. 구성원에는 설정 여부(hasPassword)만 내려온다.
+  const serverMode = isServerMode()
+  const hasPw = (m?: { passwordHash?: string; hasPassword?: boolean }) =>
+    Boolean(serverMode ? m?.hasPassword : m?.passwordHash)
+  const changePassword = (memberId: string, password: string | null) =>
+    serverMode ? serverSetPassword(memberId, password).then(() => undefined) : store.setPassword(memberId, password)
 
   if (!part) return <p className="text-sm text-ink-soft">파트가 없습니다. 아래에서 새 파트를 만드세요.</p>
 
@@ -116,11 +123,22 @@ export function SettingsScreen() {
           <div key={m.id} className="flex items-center gap-2 text-sm">
             <span className="flex-1 truncate font-medium">👤 {m.name}{m.id === me?.id ? ' (나)' : ''}</span>
             <span className="text-xs text-ink-faint">
-              {m.role === 'LEADER' ? '파트장' : '파트원'}{m.passwordHash ? ' · 🔒' : ''}
+              {m.role === 'LEADER' ? '파트장' : '파트원'}{hasPw(m) ? ' · 🔒' : ''}
             </span>
-            {me?.role === 'LEADER' && m.id !== me.id && m.passwordHash && (
-              <button className="text-xs font-medium text-doing-text underline-offset-2 hover:underline"
-                onClick={() => { void store.setPassword(m.id, null) }}>비밀번호 초기화</button>
+            {me?.role === 'LEADER' && m.id !== me.id && (
+              serverMode ? (
+                <button className="text-xs font-medium text-doing-text underline-offset-2 hover:underline"
+                  onClick={() => {
+                    const pw = window.prompt(`${m.name}의 새 비밀번호를 입력하세요 (4자 이상)`)
+                    if (!pw) return
+                    void changePassword(m.id, pw)
+                      .then(() => setPartNote({ text: `${m.name}의 비밀번호를 설정했습니다. 기존 로그인은 해제됩니다.`, tone: 'ok' }))
+                      .catch((e: unknown) => setPartNote({ text: e instanceof Error ? e.message : String(e), tone: 'error' }))
+                  }}>비밀번호 {hasPw(m) ? '재설정' : '설정'}</button>
+              ) : hasPw(m) ? (
+                <button className="text-xs font-medium text-doing-text underline-offset-2 hover:underline"
+                  onClick={() => { void changePassword(m.id, null) }}>비밀번호 초기화</button>
+              ) : null
             )}
             {m.id !== me?.id && (
               <button className="text-xs font-medium text-risk-text underline-offset-2 hover:underline"
@@ -151,7 +169,7 @@ export function SettingsScreen() {
       <Section title="내 비밀번호">
         <p className="text-xs leading-5 text-ink-faint">
           로그인 시 사용할 비밀번호입니다. 이 브라우저에만 저장되는 간이 보호 장치입니다.
-          {me?.passwordHash ? ' (현재 설정됨 🔒)' : ' (현재 미설정)'}
+          {hasPw(me) ? ' (현재 설정됨 🔒)' : ' (현재 미설정)'}
         </p>
         <label className="flex items-center justify-between gap-2 text-sm">
           새 비밀번호
@@ -162,14 +180,14 @@ export function SettingsScreen() {
           <button className="btn btn-ghost"
             onClick={() => {
               if (!me || !myPassword.trim()) { setPwNote({ text: '비밀번호를 입력하세요.', tone: 'error' }); return }
-              void store.setPassword(me.id, myPassword).then(() => {
+              void changePassword(me.id, myPassword).then(() => {
                 setMyPassword('')
                 setPwNote({ text: '비밀번호를 설정했습니다.', tone: 'ok' })
               })
             }}>비밀번호 설정</button>
-          {me?.passwordHash && (
+          {me && hasPw(me) && !serverMode && (
             <button className="btn btn-danger"
-              onClick={() => { void store.setPassword(me.id, null).then(() => setPwNote({ text: '비밀번호를 제거했습니다.', tone: 'ok' })) }}>
+              onClick={() => { void changePassword(me.id, null).then(() => setPwNote({ text: '비밀번호를 제거했습니다.', tone: 'ok' })) }}>
               비밀번호 제거
             </button>
           )}

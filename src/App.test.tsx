@@ -15,7 +15,7 @@ describe('App', () => {
 
   it('앱 제목을 렌더링한다', () => {
     render(<App />)
-    expect(screen.getByText('파트 일정·리소스 관리')).toBeInTheDocument()
+    expect(screen.getByText('업무 일정·리소스 관리')).toBeInTheDocument()
   })
 
   it('로그아웃 상태면 로그인 화면이 뜨고 네비는 보이지 않는다', () => {

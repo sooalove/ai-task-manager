@@ -1,7 +1,8 @@
 import type { AppData, Repository } from './repository'
 import { CorruptDataError, defaultSettings, emptyData, SCHEMA_VERSION } from './repository'
 
-export const STORAGE_KEY = 'part-task-manager'
+export const STORAGE_KEY = 'ai-task-manager'
+export const LEGACY_STORAGE_KEY = 'part-task-manager' // 이름 변경 전 키 — 처음 한 번 이어받는다
 
 export function migrate(raw: unknown): AppData {
   if (typeof raw !== 'object' || raw === null) throw new CorruptDataError('루트가 객체가 아님')
@@ -42,7 +43,16 @@ export class LocalStorageRepository implements Repository {
   ) {}
 
   load(): AppData | null {
-    const raw = this.storage.getItem(this.key)
+    let raw = this.storage.getItem(this.key)
+    if (raw === null && this.key === STORAGE_KEY) {
+      // part-task-manager 시절 데이터를 새 키로 승계
+      const legacy = this.storage.getItem(LEGACY_STORAGE_KEY)
+      if (legacy !== null) {
+        this.storage.setItem(this.key, legacy)
+        this.storage.removeItem(LEGACY_STORAGE_KEY)
+        raw = legacy
+      }
+    }
     if (raw === null) return null
     let parsed: unknown
     try {

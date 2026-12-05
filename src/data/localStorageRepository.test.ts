@@ -28,13 +28,13 @@ describe('LocalStorageRepository', () => {
 
   it('JSON 파싱 실패 → CorruptDataError (빈 상태로 덮어쓰지 않도록 호출자에 알림)', () => {
     const storage = mkStorage()
-    storage.setItem('part-task-manager', '{{{broken')
+    storage.setItem('ai-task-manager', '{{{broken')
     expect(() => new LocalStorageRepository(storage).load()).toThrow(CorruptDataError)
   })
 
   it('알 수 없는 상위 스키마 버전 → CorruptDataError', () => {
     const storage = mkStorage()
-    storage.setItem('part-task-manager', JSON.stringify({ ...emptyData(), schemaVersion: SCHEMA_VERSION + 1 }))
+    storage.setItem('ai-task-manager', JSON.stringify({ ...emptyData(), schemaVersion: SCHEMA_VERSION + 1 }))
     expect(() => new LocalStorageRepository(storage).load()).toThrow(CorruptDataError)
   })
 
@@ -55,7 +55,7 @@ describe('기존 저장 데이터 마이그레이션', () => {
       enabledCycleTypes: ['SINGLE'], cycleGenerationMode: 'MANUAL',
       // customFields 없음 (구 버전 데이터)
     }
-    storage.setItem('part-task-manager', JSON.stringify({
+    storage.setItem('ai-task-manager', JSON.stringify({
       ...emptyData(),
       parts: [{ id: 'p1', name: '데이터파트', createdAt: 'now' }],
       settings: [legacySettings],
@@ -66,7 +66,7 @@ describe('기존 저장 데이터 마이그레이션', () => {
 
   it('누락된 콜렉션(members/templates 등)도 빈 배열로 복구한다', () => {
     const storage = mkStorage()
-    storage.setItem('part-task-manager', JSON.stringify({
+    storage.setItem('ai-task-manager', JSON.stringify({
       schemaVersion: 1, parts: [], tasks: [],
     }))
     const loaded = new LocalStorageRepository(storage).load()!

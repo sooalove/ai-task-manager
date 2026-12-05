@@ -134,6 +134,10 @@ export interface AppStore {
   addMember(name: string, role: Member['role']): void
   removeMember(id: ID): void
   updateSettings(patch: Partial<PartSettings>): void
+  /** 저장소를 교체하고 상태를 갈아끼운다 (서버 연결·원격 변경 수신용) */
+  attachRepository(next: Repository, data: AppData): void
+  /** 저장 없이 상태만 반영 (다른 사람이 바꾼 내용 수신) */
+  receiveRemote(data: AppData): void
   createTask(input: TaskInput): CreateResult
   createTaskForAssignees(input: TaskInput, assigneeIds: ID[]): CreateResult
   splitTask(taskId: ID, n: number): ActionResult
@@ -160,7 +164,8 @@ export interface AppStore {
   importData(text: string): ActionResult
 }
 
-export function createAppStore(repo: Repository, todayForSeed?: string) {
+export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
+  let repo = initialRepo
   const nowISO = () => new Date().toISOString()
   const newId = () => crypto.randomUUID()
 
@@ -223,6 +228,15 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
     return {
       data: initial,
       loadError: initialLoadError,
+
+      attachRepository(next, data) {
+        repo = next
+        set({ data, loadError: false })
+      },
+
+      receiveRemote(data) {
+        set({ data })
+      },
 
       resetData() {
         set({ loadError: false })

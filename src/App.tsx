@@ -24,7 +24,7 @@ function RecoveryScreen() {
     <div className="paper-grid flex min-h-screen flex-col items-center justify-center gap-6 p-4">
       <div className="flex items-center gap-3">
         <BrandMark size={32} />
-        <h1 className="text-xl font-bold tracking-tight">파트 일정·리소스 관리</h1>
+        <h1 className="text-xl font-bold tracking-tight">업무 일정·리소스 관리</h1>
       </div>
       <div className="ui-card flex w-full max-w-md flex-col gap-3 border-risk/30 p-5 text-sm shadow-raise">
         <p className="font-semibold text-risk-text">
@@ -58,7 +58,7 @@ function RecoveryScreen() {
   )
 }
 
-export default function App() {
+export default function App({ serverMode = false }: { serverMode?: boolean } = {}) {
   const store = useAppStore()
   const { data, loadError } = store
   const [screen, setScreen] = useState<Screen>('my')
@@ -76,7 +76,8 @@ export default function App() {
   const myPart = data.parts.find((p) => p.id === me?.partId)
 
   if (loadError) return <RecoveryScreen /> // 손상 복구는 로그인 게이트보다 먼저
-  if (!me) return <LoginScreen />
+  // 서버 모드의 로그인은 Bootstrap이 맡는다 (여기서는 전환 순간만 비운다)
+  if (!me) return serverMode ? null : <LoginScreen />
 
   return (
     <div className="min-h-screen">
@@ -84,7 +85,7 @@ export default function App() {
         <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 lg:px-6">
           <div className="flex items-center gap-2.5">
             <BrandMark size={26} />
-            <h1 className="text-[15px] font-bold tracking-tight">파트 일정·리소스 관리</h1>
+            <h1 className="text-[15px] font-bold tracking-tight">업무 일정·리소스 관리</h1>
           </div>
           <nav className="flex gap-1">
             {NAV.map(([key, label]) => (

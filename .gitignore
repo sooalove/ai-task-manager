@@ -2,3 +2,6 @@ node_modules
 dist
 .DS_Store
 .superpowers
+
+# SQLite 데이터 (서버 실행 시 생성)
+/data
