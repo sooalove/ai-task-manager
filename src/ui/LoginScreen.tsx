@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Member } from '../types'
 import { useAppStore } from '../store/useAppStore'
+import { BrandMark } from './components/BrandMark'
 
 export function LoginScreen() {
   const store = useAppStore()
@@ -25,16 +26,19 @@ export function LoginScreen() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-gray-50 p-4 text-gray-900">
-      <div className="text-center">
-        <h1 className="text-2xl font-bold">파트 일정·리소스 관리</h1>
-        <p className="mt-1 text-sm text-gray-500">사용할 파트와 본인 이름을 선택해 로그인하세요.</p>
+    <div className="paper-grid flex min-h-screen flex-col items-center justify-center gap-7 p-4">
+      <div className="animate-pop-in flex flex-col items-center gap-3 text-center">
+        <BrandMark size={44} className="drop-shadow-sm" />
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">파트 일정·리소스 관리</h1>
+          <p className="mt-1.5 text-sm text-ink-soft">사용할 파트와 본인 이름을 선택해 로그인하세요.</p>
+        </div>
       </div>
-      <div className="flex w-full max-w-sm flex-col gap-4 rounded-lg border bg-white p-5 shadow-sm">
-        <label className="flex flex-col gap-1 text-sm">
-          파트 선택
+      <div className="ui-card animate-pop-in flex w-full max-w-sm flex-col gap-4 p-6 shadow-raise">
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span className="field-label">파트 선택</span>
           <select
-            className="rounded border px-2 py-1.5"
+            className="field py-2"
             value={partId}
             onChange={(e) => { setPartId(e.target.value); setSelected(null); setError(null) }}
           >
@@ -43,21 +47,31 @@ export function LoginScreen() {
             ))}
           </select>
         </label>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1.5">
           {partMembers.length === 0 && (
-            <p className="text-center text-sm text-gray-400">이 파트에 구성원이 없습니다.</p>
+            <p className="py-3 text-center text-sm text-ink-faint">이 파트에 구성원이 없습니다.</p>
           )}
           {partMembers.map((m) => (
             <button
               key={m.id}
               type="button"
               onClick={() => pick(m)}
-              className={`flex items-center justify-between rounded border px-3 py-2 text-left text-sm hover:bg-blue-50 ${
-                selected?.id === m.id ? 'border-blue-500 bg-blue-50' : ''
+              className={`flex items-center gap-3 rounded-ctl border px-3 py-2 text-left text-sm transition-colors ${
+                selected?.id === m.id
+                  ? 'border-focus bg-accent-soft shadow-card'
+                  : 'border-line bg-surface hover:border-line-strong hover:bg-sunken'
               }`}
             >
-              <span>👤 <span>{m.name}</span></span>
-              <span className="text-xs text-gray-500">
+              <span
+                aria-hidden
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                  m.role === 'LEADER' ? 'bg-accent text-white' : 'bg-accent-soft text-accent'
+                }`}
+              >
+                {m.name.charAt(0)}
+              </span>
+              <span className="flex-1 font-medium">{m.name}</span>
+              <span className="text-xs text-ink-faint">
                 {m.role === 'LEADER' ? '파트장' : '파트원'}{m.passwordHash ? ' · 🔒' : ''}
               </span>
             </button>
@@ -65,27 +79,27 @@ export function LoginScreen() {
         </div>
         {selected && (
           <form
-            className="flex flex-col gap-2"
+            className="flex flex-col gap-2.5 border-t border-line pt-4"
             onSubmit={(e) => { e.preventDefault(); void tryLogin(selected, password) }}
           >
-            <label className="flex flex-col gap-1 text-sm">
-              비밀번호
+            <label className="flex flex-col gap-1.5 text-sm">
+              <span className="field-label">비밀번호</span>
               <input
                 type="password"
                 autoFocus
-                className="rounded border px-2 py-1.5"
+                className="field py-2"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
             </label>
-            <button type="submit" className="rounded bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-700">
+            <button type="submit" className="btn btn-primary py-2 text-sm">
               로그인
             </button>
           </form>
         )}
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p className="text-sm font-medium text-risk-text">{error}</p>}
       </div>
-      <p className="max-w-sm text-center text-xs text-gray-400">
+      <p className="max-w-sm text-center text-xs leading-5 text-ink-faint">
         비밀번호는 이 브라우저에만 저장되는 간이 보호 장치입니다. 로그인 후 설정에서 비밀번호를 지정할 수 있습니다.
       </p>
     </div>

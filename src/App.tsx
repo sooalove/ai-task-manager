@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAppStore } from './store/useAppStore'
 import { LoginScreen } from './ui/LoginScreen'
+import { BrandMark } from './ui/components/BrandMark'
 import { MyDashboard } from './ui/screens/MyDashboard'
 import { PartOverview } from './ui/screens/PartOverview'
 import { TemplatesScreen } from './ui/screens/TemplatesScreen'
@@ -19,14 +20,17 @@ function RecoveryScreen() {
   const [importText, setImportText] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-gray-50 p-4 text-gray-900">
-      <h1 className="text-xl font-bold">파트 일정·리소스 관리</h1>
-      <div className="flex w-full max-w-md flex-col gap-3 rounded-lg border border-red-300 bg-red-50 p-4 text-sm">
-        <p className="font-medium text-red-800">
+    <div className="paper-grid flex min-h-screen flex-col items-center justify-center gap-6 p-4">
+      <div className="flex items-center gap-3">
+        <BrandMark size={32} />
+        <h1 className="text-xl font-bold tracking-tight">파트 일정·리소스 관리</h1>
+      </div>
+      <div className="ui-card flex w-full max-w-md flex-col gap-3 border-risk/30 p-5 text-sm shadow-raise">
+        <p className="font-semibold text-risk-text">
           저장된 데이터를 읽지 못했습니다. 백업 JSON을 붙여넣어 복구하거나, 데모 데이터로 초기화하세요.
         </p>
         <textarea
-          className="rounded border bg-white px-2 py-1 text-xs"
+          className="field text-xs"
           rows={4}
           placeholder="백업 JSON 붙여넣기"
           value={importText}
@@ -34,20 +38,20 @@ function RecoveryScreen() {
         />
         <div className="flex gap-2">
           <button
-            className="rounded border bg-white px-3 py-1 hover:bg-gray-100"
+            className="btn btn-ghost"
             onClick={() => {
               const r = store.importData(importText)
               if (!r.ok) setNotice(r.error)
             }}
           >가져오기</button>
           <button
-            className="rounded border border-red-400 bg-white px-3 py-1 text-red-700 hover:bg-red-100"
+            className="btn btn-danger"
             onClick={() => {
               if (window.confirm('저장된 내용을 버리고 데모 데이터로 초기화할까요?')) store.resetData()
             }}
           >데모 데이터로 초기화</button>
         </div>
-        {notice && <p className="text-xs text-red-700">{notice}</p>}
+        {notice && <p className="text-xs text-risk-text">{notice}</p>}
       </div>
     </div>
   )
@@ -65,36 +69,43 @@ export default function App() {
   if (!me) return <LoginScreen />
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
-      <header className="flex flex-wrap items-center gap-3 border-b bg-white px-4 py-2">
-        <h1 className="text-lg font-bold">파트 일정·리소스 관리</h1>
-        <nav className="flex gap-1">
-          {NAV.map(([key, label]) => (
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-40 border-b border-line bg-surface/90 backdrop-blur">
+        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 lg:px-6">
+          <div className="flex items-center gap-2.5">
+            <BrandMark size={26} />
+            <h1 className="text-[15px] font-bold tracking-tight">파트 일정·리소스 관리</h1>
+          </div>
+          <nav className="flex gap-1">
+            {NAV.map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setScreen(key)}
+                className={`rounded-full px-3.5 py-1 text-[13px] transition-colors ${
+                  screen === key
+                    ? 'bg-accent font-semibold text-white'
+                    : 'font-medium text-ink-soft hover:bg-ink/6 hover:text-ink'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-2 text-sm">
+            <span className="hidden rounded-full border border-line bg-sunken px-3 py-1 text-xs font-medium text-ink-soft sm:inline-block">
+              {myPart?.name} · 👤 {me.name}
+              {me.role === 'LEADER' ? ' (파트장)' : ''}
+            </span>
             <button
-              key={key}
-              onClick={() => setScreen(key)}
-              className={`rounded px-3 py-1 text-sm ${
-                screen === key ? 'bg-blue-600 text-white' : 'hover:bg-gray-100'
-              }`}
+              className="btn btn-ghost px-2.5 py-1 text-xs"
+              onClick={() => store.logout()}
             >
-              {label}
+              로그아웃
             </button>
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-3 text-sm">
-          <span className="text-gray-600">
-            {myPart?.name} · 👤 {me.name}
-            {me.role === 'LEADER' ? ' (파트장)' : ''}
-          </span>
-          <button
-            className="rounded border px-2 py-1 hover:bg-gray-100"
-            onClick={() => store.logout()}
-          >
-            로그아웃
-          </button>
+          </div>
         </div>
       </header>
-      <main className="p-4">
+      <main className="mx-auto max-w-[1280px] px-4 py-5 lg:px-6">
         {screen === 'my' && <MyDashboard />}
         {screen === 'part' && <PartOverview />}
         {screen === 'templates' && <TemplatesScreen />}
