@@ -1,8 +1,8 @@
 import {
-  addDays, addMonths, addQuarters, addYears, format, getQuarter,
+  addDays, addMonths, addQuarters, addYears, differenceInCalendarDays, format, getQuarter,
   lastDayOfMonth, startOfMonth, startOfQuarter, startOfYear,
 } from 'date-fns'
-import type { CycleType, Task, TaskTemplate, TemplateChecklistItem } from '../types'
+import type { CycleType, RecurrenceRule, Task, TaskTemplate, TemplateChecklistItem } from '../types'
 import { isWorkingDay, toDate, toISO, workingDaysInRange, type WorkCalendar } from './dates'
 
 export interface Period {
@@ -125,4 +125,101 @@ export function refineTemplate(
     checklist: hasKids ? tpl.checklist : parent.checklist.map((i) => ({ text: i.text })),
     updatedAt: nowISO,
   }
+}
+
+// ─── 구글 캘린더식 반복 시리즈 ────────────────────────────────
+
+export interface Occurrence {
+  start: string
+  end: string
+}
+
+export const MAX_OCCURRENCES = 120 // 한 번에 생성하는 회차 상한
+export const NO_END_HORIZON_MONTHS = 12 // 종료 '없음'일 때 선생성 범위
+
+// 반복 간격의 단위 표기 (업무 주기에서 파생)
+export const RECUR_UNIT_LABEL: Record<CycleType, string> = {
+  SINGLE: '', ONGOING: '',
+  DAILY: '일(영업일)', WEEKLY: '주', MONTHLY: '개월',
+  QUARTERLY: '분기', SEMI_ANNUAL: '반기', ANNUAL: '년',
+}
+
+// 회차 시작일 후보를 오름차순으로 무한 생성 — 소비 측에서 종료 조건으로 끊는다
+function* candidateStarts(
+  cycle: CycleType, rule: RecurrenceRule, firstStart: string, cal: WorkCalendar,
+): Generator<string> {
+  const interval = Math.max(1, Math.floor(rule.interval || 1))
+  const first = toDate(firstStart)
+  switch (cycle) {
+    case 'DAILY': {
+      // 영업일 기준 N일 간격
+      let d = first
+      yield toISO(d)
+      for (;;) {
+        let steps = interval
+        while (steps > 0) {
+          d = addDays(d, 1)
+          if (isWorkingDay(toISO(d), cal)) steps--
+        }
+        yield toISO(d)
+      }
+    }
+    case 'WEEKLY': {
+      const days = [...new Set(rule.weekdays ?? [])].sort()
+      if (days.length === 0) {
+        // 요일 미선택: 같은 구간을 N주 간격으로 이동
+        for (let w = 0; ; w++) yield toISO(addDays(first, w * interval * 7))
+      }
+      // 요일 선택: 시작일이 속한 주(월요일 기준)부터 N주 간격, 선택 요일마다 1회
+      const monday = addDays(first, -((first.getDay() + 6) % 7))
+      for (let w = 0; ; w++) {
+        const base = addDays(monday, w * interval * 7)
+        for (const wd of days) {
+          const d = addDays(base, (wd + 6) % 7) // 월=0 … 일=6 오프셋
+          const iso = toISO(d)
+          if (iso >= firstStart) yield iso
+        }
+      }
+    }
+    case 'MONTHLY':
+      for (let k = 0; ; k++) yield toISO(addMonths(first, k * interval))
+    case 'QUARTERLY':
+      for (let k = 0; ; k++) yield toISO(addMonths(first, k * 3 * interval))
+    case 'SEMI_ANNUAL':
+      for (let k = 0; ; k++) yield toISO(addMonths(first, k * 6 * interval))
+    case 'ANNUAL':
+      for (let k = 0; ; k++) yield toISO(addYears(first, k * interval))
+    default:
+      yield firstStart
+      return
+  }
+}
+
+// 반복 규칙으로 생성할 회차 목록. 기간 길이(firstStart~firstEnd)는 회차마다 보존된다.
+export function seriesOccurrences(
+  cycle: CycleType,
+  rule: RecurrenceRule,
+  firstStart: string,
+  firstEnd: string,
+  cal: WorkCalendar,
+): Occurrence[] {
+  if (cycle === 'SINGLE' || cycle === 'ONGOING') {
+    return [{ start: firstStart, end: firstEnd }]
+  }
+  const durationDays = Math.max(0, differenceInCalendarDays(toDate(firstEnd), toDate(firstStart)))
+  const horizon =
+    rule.end.type === 'UNTIL' ? rule.end.date
+      : rule.end.type === 'NONE' ? toISO(addMonths(toDate(firstStart), NO_END_HORIZON_MONTHS))
+        : null
+  const maxCount = rule.end.type === 'COUNT'
+    ? Math.min(Math.max(1, Math.floor(rule.end.count)), MAX_OCCURRENCES)
+    : MAX_OCCURRENCES
+
+  const out: Occurrence[] = []
+  for (const start of candidateStarts(cycle, rule, firstStart, cal)) {
+    if (horizon && start > horizon) break
+    out.push({ start, end: toISO(addDays(toDate(start), durationDays)) })
+    if (out.length >= maxCount) break
+  }
+  return out
 }

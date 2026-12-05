@@ -498,3 +498,41 @@ describe('하위 멀티 담당 일괄 생성', () => {
     expect(child.endDate).toBe('2026-12-11')
   })
 })
+
+describe('반복 설정 생성 (createRecurringTasks)', () => {
+  it('WEEKLY 매 2주 × 3회: 14일 간격 TASK 3개, seriesId 공유', () => {
+    const { store } = freshStore()
+    const s = store.getState()
+    const r = s.createRecurringTasks(
+      mkInput({ title: '격주 보고', cycleType: 'WEEKLY', assigneeId: s.data.members[0].id,
+        checklist: [{ id: 'c1', text: '초안', done: true }] }),
+      { interval: 2, end: { type: 'COUNT', count: 3 } },
+    )
+    expect(r.ok).toBe(true)
+    const made = store.getState().data.tasks.filter((t) => t.title === '격주 보고')
+    expect(made).toHaveLength(3)
+    expect(made.map((t) => t.startDate)).toEqual(['2026-12-07', '2026-12-21', '2027-01-04'])
+    expect(made.map((t) => t.endDate)).toEqual(['2026-12-11', '2026-12-25', '2027-01-08'])
+    expect(new Set(made.map((t) => t.seriesId)).size).toBe(1)
+    expect(made[0].seriesId).toBeDefined()
+    // 체크리스트는 회차마다 새 id + 미완료 초기화
+    expect(made.every((t) => t.checklist[0].done === false)).toBe(true)
+    expect(new Set(made.map((t) => t.checklist[0].id)).size).toBe(3)
+    expect(made[0].recurrence).toEqual({ interval: 2, end: { type: 'COUNT', count: 3 } })
+  })
+
+  it('단일/상시 주기는 거부한다', () => {
+    const { store } = freshStore()
+    const r = store.getState().createRecurringTasks(
+      mkInput({ cycleType: 'SINGLE' }), { interval: 1, end: { type: 'NONE' } })
+    expect(r).toEqual({ ok: false, error: '반복 설정은 주기 업무에서만 쓸 수 있습니다.' })
+  })
+
+  it('종료 날짜가 시작일보다 빠르면 거부한다', () => {
+    const { store } = freshStore()
+    const r = store.getState().createRecurringTasks(
+      mkInput({ cycleType: 'WEEKLY' }),
+      { interval: 1, end: { type: 'UNTIL', date: '2026-12-01' } })
+    expect(r).toEqual({ ok: false, error: '반복 종료 날짜가 시작일보다 빠릅니다.' })
+  })
+})

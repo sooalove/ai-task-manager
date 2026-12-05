@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
-import { addDays } from 'date-fns'
-import type { ChecklistItem, CycleType, ID } from '../types'
+import { addDays, addMonths } from 'date-fns'
+import type { ChecklistItem, CycleType, ID, RecurrenceRule } from '../types'
 import { CYCLE_TYPES } from '../types'
 import { countWorkingDays, nextWorkingDayOnOrAfter, toDate, toISO, weekDatesOf, weekendAdjustedAnchor } from '../domain/dates'
 import { buildTaskViews } from '../domain/progress'
+import { MAX_OCCURRENCES, NO_END_HORIZON_MONTHS, RECUR_UNIT_LABEL, seriesOccurrences } from '../domain/recurrence'
 import { partData, useAppStore, type ChildRowInput, type TaskInput } from '../store/useAppStore'
 import { Badge } from './components/Badge'
 import { Modal } from './components/Modal'
@@ -73,16 +74,76 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   )
   // 상위+하위 일괄 입력용 하위 행
   const [childRows, setChildRows] = useState<ChildRow[]>([])
+  // 반복 설정 (구글 캘린더식) — 신규 최상위 + 주기 업무에서만
+  const [repeatOn, setRepeatOn] = useState(false)
+  const [repeatInterval, setRepeatInterval] = useState(1)
+  const [repeatWeekdays, setRepeatWeekdays] = useState<number[]>([])
+  const [repeatEndType, setRepeatEndType] = useState<'NONE' | 'UNTIL' | 'COUNT'>('NONE')
+  const [repeatUntil, setRepeatUntil] = useState('')
+  const [repeatCount, setRepeatCount] = useState(10)
   const [error, setError] = useState<string | null>(null)
 
   const hasChildRows = isComposeMode && childRows.length > 0
   const multiAssigned = isComposeMode && selectedAssignees.length >= 2
   const enabledCycles = CYCLE_TYPES.filter((c) => settings.enabledCycleTypes.includes(c))
 
+  const cycleRepeatable = cycleType !== 'SINGLE' && cycleType !== 'ONGOING'
+  const canRepeat = isComposeMode && !hasChildRows && !multiAssigned && cycleRepeatable
+  const repeatActive = repeatOn && canRepeat
+  const repeatRule: RecurrenceRule = {
+    interval: repeatInterval,
+    weekdays: cycleType === 'WEEKLY' && repeatWeekdays.length > 0 ? repeatWeekdays : undefined,
+    end: repeatEndType === 'UNTIL'
+      ? { type: 'UNTIL', date: repeatUntil }
+      : repeatEndType === 'COUNT'
+        ? { type: 'COUNT', count: repeatCount }
+        : { type: 'NONE' },
+  }
+  const repeatPreview = useMemo(() => {
+    if (!repeatActive) return null
+    if (repeatEndType === 'UNTIL' && !repeatUntil) return { error: '반복 종료 날짜를 선택하세요.' }
+    const occ = seriesOccurrences(cycleType, repeatRule, startDate, endDate, settings)
+    if (occ.length === 0) return { error: '생성할 회차가 없습니다. 반복 설정을 확인하세요.' }
+    return { occ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repeatActive, cycleType, repeatInterval, repeatWeekdays, repeatEndType, repeatUntil, repeatCount, startDate, endDate, settings])
+
+  const toggleRepeat = (on: boolean) => {
+    setRepeatOn(on)
+    if (on && cycleType === 'WEEKLY' && repeatWeekdays.length === 0) {
+      setRepeatWeekdays([toDate(startDate).getDay()]) // 기본: 시작일의 요일
+    }
+  }
+  const toggleRepeatWeekday = (d: number) =>
+    setRepeatWeekdays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort()))
+  const pickRepeatEnd = (t: 'NONE' | 'UNTIL' | 'COUNT') => {
+    setRepeatEndType(t)
+    if (t === 'UNTIL' && !repeatUntil) setRepeatUntil(toISO(addMonths(toDate(startDate), 3)))
+  }
+
+  // 커스텀 속성 — 구분 기준(isHeader)은 제목보다 먼저 입력받는다
+  const headerFieldDefs = (settings.customFields ?? []).filter((f) => f.isHeader)
+  const normalFields = (settings.customFields ?? []).filter((f) => !f.isHeader)
+  const fieldSelect = (f: (typeof headerFieldDefs)[number], autoFocus = false) => (
+    <label key={f.id} className="flex flex-col gap-1.5">
+      <span className="field-label">{f.name}{f.isHeader ? ' (구분 기준)' : ''}</span>
+      <select autoFocus={autoFocus} className="field" value={customValues[f.id] ?? ''}
+        onChange={(e) => setCustomValues((prev) => ({ ...prev, [f.id]: e.target.value }))}>
+        <option value="">미지정</option>
+        {f.options.map((o) => (
+          <option key={o.id} value={o.id}>{o.label}</option>
+        ))}
+      </select>
+    </label>
+  )
+
   const toggleAssignee = (id: string) =>
     setSelectedAssignees((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-      if (next.length >= 2) setChildRows([]) // 멀티 담당과 하위 구성은 상호배타
+      if (next.length >= 2) {
+        setChildRows([]) // 멀티 담당과 하위 구성은 상호배타
+        setRepeatOn(false) // 반복 설정과도 상호배타
+      }
       return next
     })
 
@@ -123,7 +184,8 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
     }
   }
 
-  const addChildRow = () =>
+  const addChildRow = () => {
+    setRepeatOn(false) // 하위 구성과 반복 설정은 상호배타
     setChildRows((rows) => [...rows, {
       key: crypto.randomUUID(),
       title: '',
@@ -132,6 +194,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       endDate,
       estimatedHours: 1,
     }])
+  }
   const updateChildRow = (key: string, patch: Partial<ChildRow>) =>
     setChildRows((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   const removeChildRow = (key: string) =>
@@ -157,6 +220,21 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
     } else if (!isComposeMode) {
       // 하위 TASK 단건 등록
       const result = store.createTask({ ...(input as TaskInput), parentTaskId })
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      onSaved?.(result.id)
+    } else if (repeatActive) {
+      // 반복 설정: 규칙에 따라 회차 TASK 일괄 생성
+      if (repeatPreview?.error) {
+        setError(repeatPreview.error)
+        return
+      }
+      const result = store.createRecurringTasks(
+        { ...(input as TaskInput), assigneeId: selectedAssignees[0], progress: 0, parentTaskId: undefined },
+        repeatRule,
+      )
       if (!result.ok) {
         setError(result.error)
         return
@@ -256,10 +334,15 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
         {isComposeMode && (
           <p className="field-label text-accent">① 상위 TASK 정보</p>
         )}
+        {headerFieldDefs.length > 0 && (
+          <div className="grid grid-cols-2 gap-3">
+            {headerFieldDefs.map((f, i) => fieldSelect(f, i === 0))}
+          </div>
+        )}
         <label className="flex flex-col gap-1.5">
           <span className="field-label">제목</span>
           <input
-            autoFocus
+            autoFocus={headerFieldDefs.length === 0}
             className={`field ${error && !title.trim() ? 'border-risk' : ''}`}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -296,22 +379,74 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             </label>
           )}
         </div>
-        {(settings.customFields ?? []).length > 0 && (
+        {canRepeat && (
+          <div className="flex flex-col gap-2 rounded-ctl border border-line bg-sunken p-2.5">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={repeatOn} onChange={(e) => toggleRepeat(e.target.checked)} />
+              반복 설정 — 규칙에 따라 TASK를 미리 생성합니다
+            </label>
+            {repeatOn && (
+              <>
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="field-label w-16 shrink-0">반복 주기</span>
+                  <span>매</span>
+                  <input type="number" min={1} max={99} aria-label="반복 간격"
+                    className="field w-16 py-1 text-right" value={repeatInterval}
+                    onChange={(e) => setRepeatInterval(Math.max(1, Math.floor(Number(e.target.value) || 1)))} />
+                  <span>{RECUR_UNIT_LABEL[cycleType]}</span>
+                </div>
+                {cycleType === 'WEEKLY' && (
+                  <div className="flex items-center gap-2 text-sm">
+                    <span className="field-label w-16 shrink-0">반복 요일</span>
+                    <div className="flex gap-1">
+                      {['일', '월', '화', '수', '목', '금', '토'].map((nm, d) => (
+                        <button key={d} type="button" aria-label={`반복 요일 ${nm}`}
+                          className={`chip px-2 ${repeatWeekdays.includes(d) ? 'chip-on' : ''}`}
+                          onClick={() => toggleRepeatWeekday(d)}>{nm}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <div className="flex flex-col gap-1.5 text-sm">
+                  <span className="field-label">종료</span>
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input type="radio" name="repeat-end" checked={repeatEndType === 'NONE'}
+                      onChange={() => pickRepeatEnd('NONE')} />
+                    없음 <span className="text-xs text-ink-faint">({'' + NO_END_HORIZON_MONTHS}개월치 먼저 생성)</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input type="radio" name="repeat-end" checked={repeatEndType === 'UNTIL'}
+                      onChange={() => pickRepeatEnd('UNTIL')} />
+                    날짜:
+                    <input type="date" aria-label="반복 종료 날짜" className="field w-[150px] py-1"
+                      disabled={repeatEndType !== 'UNTIL'} value={repeatUntil}
+                      onChange={(e) => setRepeatUntil(e.target.value)} />
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input type="radio" name="repeat-end" checked={repeatEndType === 'COUNT'}
+                      onChange={() => pickRepeatEnd('COUNT')} />
+                    다음
+                    <input type="number" min={1} max={MAX_OCCURRENCES} aria-label="반복 횟수"
+                      className="field w-16 py-1 text-right" disabled={repeatEndType !== 'COUNT'}
+                      value={repeatCount}
+                      onChange={(e) => setRepeatCount(Math.max(1, Math.floor(Number(e.target.value) || 1)))} />
+                    회 반복
+                  </label>
+                </div>
+                {repeatPreview?.error && <p className="text-xs font-medium text-risk-text">{repeatPreview.error}</p>}
+                {repeatPreview?.occ && (
+                  <p className="text-xs text-ink-faint">
+                    총 <b className="text-ink">{repeatPreview.occ.length}개</b> TASK 생성 · 첫 회 {repeatPreview.occ[0].start} ~ 마지막 회 {repeatPreview.occ[repeatPreview.occ.length - 1].start} 시작
+                    {repeatPreview.occ.length >= MAX_OCCURRENCES ? ` (최대 ${MAX_OCCURRENCES}회 제한)` : ''}
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        )}
+        {normalFields.length > 0 && (
           <div className="grid grid-cols-2 gap-3">
-            {(settings.customFields ?? []).map((f) => (
-              <label key={f.id} className="flex flex-col gap-1.5">
-                <span className="field-label">
-                  {f.name}{f.isHeader ? ' (구분 기준)' : ''}
-                </span>
-                <select className="field" value={customValues[f.id] ?? ''}
-                  onChange={(e) => setCustomValues((prev) => ({ ...prev, [f.id]: e.target.value }))}>
-                  <option value="">미지정</option>
-                  {f.options.map((o) => (
-                    <option key={o.id} value={o.id}>{o.label}</option>
-                  ))}
-                </select>
-              </label>
-            ))}
+            {normalFields.map((f) => fieldSelect(f))}
           </div>
         )}
         {isComposeMode && !hasChildRows && (

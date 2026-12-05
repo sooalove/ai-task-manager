@@ -22,6 +22,18 @@ export interface Member {
   passwordHash?: string // 간이 로그인용 SHA-256 (보안 아님 — 실수 방지 수준)
 }
 
+// 구글 캘린더식 반복 규칙 — 주기(cycleType)의 단위를 interval 배수로 반복
+export type RecurrenceEnd =
+  | { type: 'NONE' } // 없음 (12개월치 선생성)
+  | { type: 'UNTIL'; date: string } // 날짜까지 ('yyyy-MM-dd', 시작일 기준 포함)
+  | { type: 'COUNT'; count: number } // 다음 N회 반복
+
+export interface RecurrenceRule {
+  interval: number // 매 N 단위 (기본 1)
+  weekdays?: number[] // WEEKLY 전용 반복 요일 (0=일 ~ 6=토)
+  end: RecurrenceEnd
+}
+
 export interface CustomFieldOption {
   id: ID
   label: string
@@ -58,6 +70,8 @@ export interface Task {
   progress: number // 0~100 수동값. 체크리스트/롤업이 있으면 파생값이 우선
   checklist: ChecklistItem[]
   customFields?: Record<ID, ID> // 속성 id → 선택한 옵션 id
+  seriesId?: ID // 반복 설정으로 함께 생성된 시리즈 식별자
+  recurrence?: RecurrenceRule // 생성 시 적용된 반복 규칙 (기록용)
   createdAt: string
   updatedAt: string
 }

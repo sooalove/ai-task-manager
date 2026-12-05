@@ -428,3 +428,46 @@ describe('상위+하위 일괄 등록', () => {
     expect(useAppStore.getState().data.tasks.length).toBe(before)
   })
 })
+
+describe('TaskModal 반복 설정·구분 기준 속성', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => cleanup())
+
+  it('구분 기준 속성은 제목 입력보다 먼저 나온다', () => {
+    useAppStore.getState().saveCustomField({
+      name: '업무구분', isHeader: true, options: [{ label: '운영' }, { label: '개발' }],
+    })
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    const headerSelect = screen.getByLabelText('업무구분 (구분 기준)')
+    const titleInput = screen.getByLabelText('제목')
+    expect(
+      headerSelect.compareDocumentPosition(titleInput) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('주별 + 반복(다음 3회) 저장 시 TASK 3개가 생성된다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText('제목'), { target: { value: '주간 점검' } })
+    fireEvent.change(screen.getByLabelText('업무 주기'), { target: { value: 'WEEKLY' } })
+    fireEvent.click(screen.getByLabelText(/반복 설정/))
+    // 종료: 다음 3회
+    const radios = screen.getAllByRole('radio')
+    fireEvent.click(radios[2])
+    fireEvent.change(screen.getByLabelText('반복 횟수'), { target: { value: '3' } })
+    expect(screen.getByText(/총/).textContent).toContain('3개')
+    fireEvent.click(screen.getByText('저장'))
+    const made = useAppStore.getState().data.tasks.filter((t) => t.title === '주간 점검')
+    expect(made).toHaveLength(3)
+    expect(new Set(made.map((t) => t.seriesId)).size).toBe(1)
+  })
+
+  it('하위 구성·멀티 담당 선택 시 반복 설정은 숨거나 꺼진다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText('업무 주기'), { target: { value: 'WEEKLY' } })
+    expect(screen.getByLabelText(/반복 설정/)).toBeInTheDocument()
+    fireEvent.click(screen.getByText('+ 하위 행 추가'))
+    expect(screen.queryByLabelText(/반복 설정/)).not.toBeInTheDocument()
+  })
+})

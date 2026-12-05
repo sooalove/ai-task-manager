@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Task, TaskTemplate } from '../types'
 import type { WorkCalendar } from './dates'
-import { instantiateTemplate, nextPeriod, refineTemplate } from './recurrence'
+import { instantiateTemplate, MAX_OCCURRENCES, nextPeriod, refineTemplate, seriesOccurrences } from './recurrence'
 
 const CAL: WorkCalendar = { workingWeekdays: [1, 2, 3, 4, 5], holidays: [] }
 
@@ -112,5 +112,58 @@ describe('refineTemplate', () => {
     expect(refined.children[0].estimatedHours).toBe(5)
     expect(refined.children[1].estimatedHours).toBe(6)
     expect(refined.estimatedHours).toBe(11)
+  })
+})
+
+describe('seriesOccurrences — 구글 캘린더식 반복', () => {
+  it('WEEKLY 매 2주, 다음 3회: 같은 구간이 14일 간격으로 이동', () => {
+    // 2026-12-07(월) ~ 12-11(금), 5일 구간
+    const out = seriesOccurrences('WEEKLY', { interval: 2, end: { type: 'COUNT', count: 3 } },
+      '2026-12-07', '2026-12-11', CAL)
+    expect(out).toEqual([
+      { start: '2026-12-07', end: '2026-12-11' },
+      { start: '2026-12-21', end: '2026-12-25' },
+      { start: '2027-01-04', end: '2027-01-08' },
+    ])
+  })
+
+  it('WEEKLY 반복 요일 화·목: 주마다 선택 요일에 1일씩, 시작일 이전은 제외', () => {
+    // 시작 2026-12-07(월), 하루짜리
+    const out = seriesOccurrences('WEEKLY', { interval: 1, weekdays: [2, 4], end: { type: 'COUNT', count: 4 } },
+      '2026-12-07', '2026-12-07', CAL)
+    expect(out.map((o) => o.start)).toEqual(['2026-12-08', '2026-12-10', '2026-12-15', '2026-12-17'])
+    expect(out[0].end).toBe('2026-12-08') // 기간 길이 보존 (1일)
+  })
+
+  it('DAILY는 영업일만 밟는다 (금 → 월 → 화)', () => {
+    const out = seriesOccurrences('DAILY', { interval: 1, end: { type: 'COUNT', count: 3 } },
+      '2026-12-11', '2026-12-11', CAL) // 금요일
+    expect(out.map((o) => o.start)).toEqual(['2026-12-11', '2026-12-14', '2026-12-15'])
+  })
+
+  it('MONTHLY 종료 날짜(UNTIL)는 시작일 기준 포함', () => {
+    const out = seriesOccurrences('MONTHLY', { interval: 1, end: { type: 'UNTIL', date: '2027-02-15' } },
+      '2026-12-01', '2026-12-03', CAL)
+    expect(out.map((o) => o.start)).toEqual(['2026-12-01', '2027-01-01', '2027-02-01'])
+    expect(out[2].end).toBe('2027-02-03')
+  })
+
+  it('종료 없음(NONE)은 12개월치만 선생성', () => {
+    const out = seriesOccurrences('WEEKLY', { interval: 1, end: { type: 'NONE' } },
+      '2026-12-07', '2026-12-11', CAL)
+    expect(out.length).toBe(53) // 2026-12-07 ~ 2027-12-07 사이 매주
+    expect(out[out.length - 1].start).toBe('2027-12-06')
+  })
+
+  it('회차 수는 상한(MAX_OCCURRENCES)을 넘지 않는다', () => {
+    const out = seriesOccurrences('DAILY', { interval: 1, end: { type: 'COUNT', count: 999 } },
+      '2026-12-07', '2026-12-07', CAL)
+    expect(out.length).toBe(MAX_OCCURRENCES)
+  })
+
+  it('QUARTERLY 매 1분기 = 3개월 간격', () => {
+    const out = seriesOccurrences('QUARTERLY', { interval: 1, end: { type: 'COUNT', count: 3 } },
+      '2026-12-01', '2026-12-05', CAL)
+    expect(out.map((o) => o.start)).toEqual(['2026-12-01', '2027-03-01', '2027-06-01'])
   })
 })

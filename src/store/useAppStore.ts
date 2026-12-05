@@ -6,12 +6,12 @@ import { exportJson, importJson, LocalStorageRepository } from '../data/localSto
 import { hashPassword } from '../data/auth'
 import { makeSeed } from '../data/seed'
 import { leafProgress } from '../domain/progress'
-import { instantiateTemplate, nextPeriod, refineTemplate, type Period } from '../domain/recurrence'
+import { instantiateTemplate, nextPeriod, refineTemplate, type Period, seriesOccurrences } from '../domain/recurrence'
 import { divideHours, splitPeriod } from '../domain/effort'
 import { validateFieldDef } from '../domain/customFields'
 import type {
   CapacityLabel, ChecklistItem, CustomField, CycleType, ID, Member,
-  PartSettings, Task, TaskStatus, TaskTemplate,
+  PartSettings, RecurrenceRule, Task, TaskStatus, TaskTemplate,
 } from '../types'
 
 export interface TaskInput {
@@ -92,6 +92,7 @@ export interface AppStore {
   createTaskForAssignees(input: TaskInput, assigneeIds: ID[]): CreateResult
   splitTask(taskId: ID, n: number): ActionResult
   createTaskWithChildren(input: TaskInput, children: ChildRowInput[]): CreateResult
+  createRecurringTasks(input: TaskInput, rule: RecurrenceRule): CreateResult
   saveCustomField(def: { id?: ID; name: string; isHeader: boolean; options: { id?: ID; label: string }[] }): ActionResult
   deleteCustomField(fieldId: ID): void
   updateTask(id: ID, patch: Partial<TaskInput>): ActionResult
@@ -300,6 +301,42 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         }
         commit({ ...d, tasks: [...d.tasks, task] })
         return { ok: true, id }
+      },
+
+      // 반복 설정: 규칙에 따른 회차를 한 번에 생성 (각 회차는 독립 TASK, seriesId 공유)
+      createRecurringTasks(input, rule) {
+        const d = get().data
+        if (!d.currentPartId) return { ok: false, error: '파트를 먼저 선택하세요.' }
+        if (input.cycleType === 'SINGLE' || input.cycleType === 'ONGOING') {
+          return { ok: false, error: '반복 설정은 주기 업무에서만 쓸 수 있습니다.' }
+        }
+        const settings = settingsOf(d.currentPartId)
+        const err = validateTaskInput(input, settings, d.tasks)
+        if (err) return { ok: false, error: err }
+        if (rule.end.type === 'UNTIL' && rule.end.date < input.startDate) {
+          return { ok: false, error: '반복 종료 날짜가 시작일보다 빠릅니다.' }
+        }
+        if (rule.end.type === 'COUNT' && rule.end.count < 1) {
+          return { ok: false, error: '반복 횟수는 1회 이상이어야 합니다.' }
+        }
+        const occ = seriesOccurrences(input.cycleType, rule, input.startDate, input.endDate, settings)
+        if (occ.length === 0) return { ok: false, error: '생성할 회차가 없습니다. 반복 설정을 확인하세요.' }
+        const seriesId = newId()
+        const now = nowISO()
+        const created: Task[] = occ.map((o) => ({
+          id: newId(), partId: d.currentPartId!,
+          cycleType: input.cycleType, title: input.title,
+          description: input.description, prerequisites: input.prerequisites,
+          assigneeId: input.assigneeId,
+          startDate: o.start, endDate: o.end,
+          status: 'TODO', estimatedHours: input.estimatedHours, progress: 0,
+          checklist: input.checklist.map((c) => ({ id: newId(), text: c.text, done: false })),
+          customFields: input.customFields,
+          seriesId, recurrence: rule,
+          createdAt: now, updatedAt: now,
+        }))
+        commit({ ...d, tasks: [...d.tasks, ...created] })
+        return { ok: true, id: created[0].id }
       },
 
       // 멀티 담당: 2명 이상이면 상위 TASK + 담당자별 하위로 분할 (공수 균등, 합 보존)
