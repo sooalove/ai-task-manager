@@ -15,5 +15,6 @@ export function useWeek() {
     prev: () => move(-7),
     next: () => move(7),
     today: () => setAnchor(initialAnchor()),
+    goTo: (iso: string) => setAnchor(iso),
   }
 }

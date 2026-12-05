@@ -24,13 +24,14 @@ function SummaryCard({ label, items, tone }: { label: string; items: TaskView[];
 
 export function MyDashboard() {
   const store = useAppStore()
-  const { tasks, settings } = partData(store.data)
+  const { tasks, members, settings } = partData(store.data)
   const me = store.data.currentMemberId
   const wk = useWeek()
   const today = todayISO()
   const [modal, setModal] = useState<TaskModalState | null>(null)
   const [completing, setCompleting] = useState<ID | null>(null)
   const [expanded, setExpanded] = useState<ID | null>(null)
+  const [savedId, setSavedId] = useState<ID | null>(null)
 
   if (!me) return <p className="text-sm text-gray-500">상단에서 사용자를 선택하세요.</p>
 
@@ -43,8 +44,39 @@ export function MyDashboard() {
   }
   const inWeek = mine.filter((v) => v.startDate <= wk.workWeek[4] && v.endDate >= wk.workWeek[0])
 
+  // 방금 저장한 TASK가 현재 화면 조건(내 담당·보는 주) 밖이면 사유 안내
+  const savedView = savedId
+    ? flattenViews(views).find((v) => !v.isParent && v.task.id === savedId)
+    : undefined
+  const savedIsMine = savedView?.task.assigneeId === me
+  const savedInWeek = savedView
+    ? savedView.startDate <= wk.workWeek[4] && savedView.endDate >= wk.workWeek[0]
+    : false
+  const savedHidden = savedView && !(savedIsMine && savedInWeek)
+  const savedAssigneeName = savedView?.task.assigneeId
+    ? members.find((m) => m.id === savedView.task.assigneeId)?.name ?? '알 수 없음'
+    : '미배정'
+
   return (
     <div className="flex flex-col gap-4">
+      {savedHidden && savedView && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <span>✓ 저장됨: <b>{savedView.task.title}</b> —</span>
+          {!savedIsMine ? (
+            <span>담당자가 {savedAssigneeName}이어서 내 일정에는 표시되지 않습니다. 파트 전체 화면에서 확인하세요.</span>
+          ) : (
+            <>
+              <span>{savedView.startDate}~{savedView.endDate} 일정이라 지금 보는 주에는 없습니다.</span>
+              <button
+                className="rounded border border-amber-400 bg-white px-2 py-0.5 text-xs hover:bg-amber-100"
+                onClick={() => wk.goTo(savedView.startDate)}
+              >해당 주로 보기</button>
+            </>
+          )}
+          <button className="ml-auto text-amber-500 hover:text-amber-700" aria-label="안내 닫기"
+            onClick={() => setSavedId(null)}>✕</button>
+        </div>
+      )}
       <div className="grid grid-cols-3 gap-3">
         <SummaryCard label="예정" items={buckets.todo} tone="text-sky-600" />
         <SummaryCard label="진행 중" items={buckets.doing} tone="text-blue-600" />
@@ -120,7 +152,7 @@ export function MyDashboard() {
           </div>
         ))}
       </div>
-      {modal && <TaskModal state={modal} onClose={() => setModal(null)} onSwitch={setModal} />}
+      {modal && <TaskModal state={modal} onClose={() => setModal(null)} onSwitch={setModal} onSaved={setSavedId} />}
       {completing && <CompleteDialog taskId={completing} onClose={() => setCompleting(null)} />}
     </div>
   )

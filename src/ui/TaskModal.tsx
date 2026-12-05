@@ -18,10 +18,11 @@ const CYCLE_NAME: Record<CycleType, string> = {
   QUARTERLY: '분기별', SEMI_ANNUAL: '반기별', ANNUAL: '년별', ONGOING: '상시',
 }
 
-function TaskModalInner({ state, onClose, onSwitch }: {
+function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   state: TaskModalState
   onClose: () => void
   onSwitch: (next: TaskModalState) => void
+  onSaved?: (id: ID) => void
 }) {
   const store = useAppStore()
   const { tasks, members, settings, templates } = partData(store.data)
@@ -103,12 +104,20 @@ function TaskModalInner({ state, onClose, onSwitch }: {
       cycleType, assigneeId: assigneeId || undefined,
       startDate, endDate, estimatedHours, progress, checklist,
     }
-    const result = editing
-      ? store.updateTask(editing.id, input)
-      : store.createTask({ ...(input as TaskInput), parentTaskId })
-    if (!result.ok) {
-      setError(result.error)
-      return
+    if (editing) {
+      const result = store.updateTask(editing.id, input)
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      onSaved?.(editing.id)
+    } else {
+      const result = store.createTask({ ...(input as TaskInput), parentTaskId })
+      if (!result.ok) {
+        setError(result.error)
+        return
+      }
+      onSaved?.(result.id)
     }
     onClose()
   }
@@ -342,6 +351,7 @@ export function TaskModal(props: {
   state: TaskModalState
   onClose: () => void
   onSwitch: (next: TaskModalState) => void
+  onSaved?: (id: ID) => void
 }) {
   const key = props.state.mode === 'edit'
     ? `edit:${props.state.taskId}`

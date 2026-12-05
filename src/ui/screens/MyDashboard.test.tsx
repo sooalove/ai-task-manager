@@ -1,4 +1,4 @@
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from '../../data/seed'
 import { useAppStore } from '../../store/useAppStore'
@@ -44,5 +44,60 @@ describe('주말 주간 뷰', () => {
       cleanup()
       vi.useRealTimers()
     }
+  })
+})
+
+describe('저장 후 가시성 안내', () => {
+  function loginAs(name: string) {
+    const d = useAppStore.getState().data
+    const m = d.members.find((x) => x.name === name)!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: m.id, currentMemberId: m.id, currentPartId: m.partId },
+    })
+    return m
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00')) // 수요일 → 주간 뷰 12/7~12/11
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+    loginAs('박대리')
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  function createVia(title: string, opts?: { start?: string; end?: string; assignee?: string }) {
+    fireEvent.click(screen.getByText('+ 새 TASK 등록'))
+    fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: title } })
+    if (opts?.start) fireEvent.change(screen.getByLabelText(/시작일/), { target: { value: opts.start } })
+    if (opts?.end) fireEvent.change(screen.getByLabelText(/마감일/), { target: { value: opts.end } })
+    if (opts?.assignee) fireEvent.change(screen.getByLabelText(/담당자/), { target: { value: opts.assignee } })
+    fireEvent.click(screen.getByText('저장'))
+  }
+
+  it('다른 주로 저장하면 안내가 뜨고, 해당 주로 보기로 이동하면 보인다', () => {
+    render(<MyDashboard />)
+    createVia('먼 작업', { start: '2026-12-21', end: '2026-12-22' })
+    expect(screen.getByText(/지금 보는 주에는 없습니다/)).toBeInTheDocument()
+    fireEvent.click(screen.getByText('해당 주로 보기'))
+    expect(screen.getByText('2026-12-21 ~ 2026-12-25')).toBeInTheDocument()
+    expect(screen.getByText(/먼 작업/)).toBeInTheDocument()
+  })
+
+  it('담당자가 남이면 내 일정 미표시 사유를 안내한다', () => {
+    const choi = useAppStore.getState().data.members.find((m) => m.name === '최사원')!
+    render(<MyDashboard />)
+    createVia('남의 작업', { assignee: choi.id })
+    expect(screen.getByText(/담당자가 최사원/)).toBeInTheDocument()
+    expect(screen.getByText(/파트 전체/)).toBeInTheDocument()
+  })
+
+  it('내 담당 + 이번 주로 저장되면 안내 없이 바로 보인다', () => {
+    render(<MyDashboard />)
+    createVia('보이는 작업')
+    expect(screen.queryByText(/지금 보는 주에는 없습니다/)).toBeNull()
+    expect(screen.getByText(/보이는 작업/)).toBeInTheDocument()
   })
 })

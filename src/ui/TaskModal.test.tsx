@@ -310,3 +310,21 @@ describe('주말 기본값 보정', () => {
     expect(screen.getByLabelText(/마감일/)).toHaveValue('2026-12-11')
   })
 })
+
+describe('onSaved 콜백', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  it('저장 성공 시 생성된 TASK id로 호출된다', () => {
+    const onSaved = vi.fn()
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} onSaved={onSaved} />)
+    fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: '콜백 작업' } })
+    fireEvent.change(screen.getByLabelText(/시작일/), { target: { value: '2026-12-07' } })
+    fireEvent.change(screen.getByLabelText(/마감일/), { target: { value: '2026-12-07' } })
+    fireEvent.click(screen.getByText('저장'))
+    const created = useAppStore.getState().data.tasks.find((t) => t.title === '콜백 작업')!
+    expect(onSaved).toHaveBeenCalledWith(created.id)
+  })
+})
