@@ -184,6 +184,7 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         commit({ ...get().data, loggedInMemberId: undefined })
       },
 
+      // 주의: 파트장 전용 제한은 UI 계층(SettingsScreen)에만 있음 — 새 화면에서 노출 시 재검토
       async setPassword(memberId, password) {
         const passwordHash = password === null ? undefined : await hashPassword(password)
         const d = get().data

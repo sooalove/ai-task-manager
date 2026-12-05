@@ -247,6 +247,21 @@ describe('TaskModal 편의성', () => {
     expect(copy!.id).not.toBe(src.id)
   })
 
+  it('복제: 미배정 TASK의 사본은 미배정으로 남는다', () => {
+    loginAs('최사원')
+    const r = useAppStore.getState().createTask({
+      title: '미배정 원본', cycleType: 'SINGLE',
+      startDate: '2026-12-07', endDate: '2026-12-11',
+      estimatedHours: 1, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    // 담당자를 비운다
+    useAppStore.getState().updateTask(r.id, { assigneeId: undefined })
+    render(<Harness initial={{ mode: 'edit', taskId: r.id }} />)
+    fireEvent.click(screen.getByText('복제'))
+    expect(screen.getByLabelText(/담당자/)).toHaveValue('')
+  })
+
   it('템플릿에서 불러오기로 폼이 채워진다', () => {
     loginAs('최사원')
     const tpl = useAppStore.getState().data.templates.find((t) => t.title === 'BI/DW 데이터 추출')!

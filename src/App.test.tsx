@@ -1,6 +1,7 @@
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from './data/seed'
+import { emptyData } from './data/repository'
 import { useAppStore } from './store/useAppStore'
 import App from './App'
 
@@ -19,6 +20,19 @@ describe('App', () => {
     render(<App />)
     expect(screen.getByLabelText('파트 선택')).toBeInTheDocument()
     expect(screen.queryByText('내 일정')).toBeNull()
+  })
+
+  it('저장 데이터 손상(loadError) 시 로그인 게이트 앞에서 복구 화면이 뜬다', () => {
+    useAppStore.setState({ data: emptyData(), loadError: true })
+    render(<App />)
+    expect(screen.getByText(/저장된 데이터를 읽지 못했습니다/)).toBeInTheDocument()
+    expect(screen.getByText('가져오기')).toBeInTheDocument()
+    // 데모 초기화로 복구하면 로그인 화면으로 복귀
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    fireEvent.click(screen.getByText('데모 데이터로 초기화'))
+    expect(useAppStore.getState().loadError).toBe(false)
+    expect(screen.getByLabelText('파트 선택')).toBeInTheDocument()
+    confirmSpy.mockRestore()
   })
 
   it('로그인 상태면 네비와 내 이름, 로그아웃 버튼이 보인다', () => {

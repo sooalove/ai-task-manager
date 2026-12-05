@@ -44,8 +44,9 @@ function TaskModalInner({ state, onClose, onSwitch }: {
   )
   // 스마트 기본값: 하위는 부모 담당자, 그 외엔 로그인한 나
   const [assigneeId, setAssigneeId] = useState(
-    editing?.assigneeId ?? prefill?.assigneeId ?? parentTask?.assigneeId ??
-      store.data.loggedInMemberId ?? store.data.currentMemberId ?? '',
+    editing ? (editing.assigneeId ?? '')
+      : prefill ? (prefill.assigneeId ?? '') // 복제: 원본의 미배정 상태 보존
+        : (parentTask?.assigneeId ?? store.data.loggedInMemberId ?? store.data.currentMemberId ?? ''),
   )
   const [startDate, setStartDate] = useState(editing?.startDate ?? prefill?.startDate ?? todayISO())
   const [endDate, setEndDate] = useState(editing?.endDate ?? prefill?.endDate ?? todayISO())
