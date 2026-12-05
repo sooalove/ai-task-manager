@@ -17,7 +17,7 @@ export function PartOverview() {
           📋 TASK별 진행현황
         </button>
         <button className={tabCls(tab === 'members')} onClick={() => setTab('members')}>
-          👥 파트원별 주간현황
+          👥 파트원별 현황
         </button>
       </div>
       {tab === 'members' ? <PartMembersTab /> : <PartTasksTab />}

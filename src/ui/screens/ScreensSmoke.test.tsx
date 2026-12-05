@@ -16,7 +16,7 @@ describe('화면 렌더 스모크', () => {
     render(<PartOverview />)
     expect(screen.getByText('전체 상태')).toBeInTheDocument()
     expect(screen.getAllByText(/CRM 시스템 배포/).length).toBeGreaterThan(0)
-    fireEvent.click(screen.getByText('👥 파트원별 주간현황'))
+    fireEvent.click(screen.getByText('👥 파트원별 현황'))
     expect(screen.getByText(/파트원 \(가동률\)/)).toBeInTheDocument()
     expect(screen.getAllByText(/박대리/).length).toBeGreaterThan(0)
   })
