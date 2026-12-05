@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import type { CycleType, TaskTemplate, TemplateChild, TemplateRevision } from '../../types'
 import { CYCLE_TYPES } from '../../types'
-import { partData, useAppStore, type GenResult } from '../../store/useAppStore'
+import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
 import { Modal } from '../components/Modal'
-import { CYCLE_LABEL, fmtH, todayISO } from '../format'
+import { CYCLE_LABEL, fmtH } from '../format'
 import { periodKeyLabel } from '../../domain/recurrence'
 
 type RepeatCycle = Exclude<CycleType, 'SINGLE'>
@@ -185,35 +185,20 @@ export function TemplatesScreen() {
   const store = useAppStore()
   const { templates } = partData(store.data)
   const [editor, setEditor] = useState<{ tpl: TaskTemplate | null } | null>(null)
-  const [results, setResults] = useState<GenResult[] | null>(null)
 
-  const generate = (ids: string[]) => setResults(store.generateNextPeriods(ids, todayISO()))
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-[15px] font-bold tracking-tight">업무 프로세스 템플릿</h2>
         <div className="ml-auto flex gap-2">
-          <button className="btn btn-ghost"
-            onClick={() => generate(templates.map((t) => t.id))}
-            disabled={templates.length === 0}>전체 다음 주기 생성</button>
           <button className="btn btn-primary"
             onClick={() => setEditor({ tpl: null })}>+ 새 템플릿</button>
         </div>
       </div>
-      {results && (
-        <div className="animate-pop-in rounded-ctl border border-doing/25 bg-doing-soft p-3 text-sm text-doing-text">
-          {results.map((r, i) => (
-            <div key={i}>
-              {r.title}: {r.result === 'CREATED' ? '✅ 생성됨' : r.result === 'DUPLICATE' ? '⏭️ 이미 생성됨 (같은 기간)' : '건너뜀'}
-            </div>
-          ))}
-          <button className="mt-1.5 text-xs font-medium underline underline-offset-2" onClick={() => setResults(null)}>닫기</button>
-        </div>
-      )}
       {templates.length === 0 && (
         <p className="py-10 text-center text-sm text-ink-faint">
-          템플릿이 없습니다. 반복 업무(주별·월별 등)를 템플릿으로 만들어 두면 매 주기 자동 복제됩니다.
+          템플릿이 없습니다. 완료한 업무를 템플릿으로 저장해 두면 새 TASK 등록 시 하위 구성까지 그대로 불러올 수 있습니다.
         </p>
       )}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -226,9 +211,30 @@ export function TemplatesScreen() {
             </div>
             <div className="text-xs text-ink-faint">
               <span className="mr-1.5 rounded bg-sunken px-1.5 py-px font-semibold text-ink-soft">v{t.version}</span>
-              하위 {t.children.length}개 · 체크리스트 {t.checklist.length}개
+              {t.children.length > 0
+                ? `하위 ${t.children.length}개`
+                : `체크리스트 ${t.checklist.length}개`}
               {t.lastGeneratedPeriodKey && ` · 마지막 생성: ${periodKeyLabel(t.lastGeneratedPeriodKey)}`}
             </div>
+            {t.children.length > 0 && (
+              <ul className="m-0 flex list-none flex-col gap-1 rounded-ctl border border-line bg-sunken/50 p-2">
+                {t.children.map((c, i) => (
+                  <li key={`${c.title}-${i}`} className="flex items-baseline gap-1.5 text-xs">
+                    <span className="shrink-0 text-ink-faint">{i + 1}</span>
+                    <span className="min-w-0 flex-1 truncate" title={c.title}>{c.title}</span>
+                    {c.checklist.length > 0 && (
+                      <span className="shrink-0 text-[10px] text-ink-faint">☑ {c.checklist.length}</span>
+                    )}
+                    <span className="shrink-0 font-medium text-ink-soft">{fmtH(c.estimatedHours)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {t.children.length === 0 && t.checklist.length > 0 && (
+              <ul className="m-0 flex list-none flex-col gap-0.5 rounded-ctl border border-line bg-sunken/50 p-2 text-xs text-ink-soft">
+                {t.checklist.map((c, i) => <li key={i} className="truncate" title={c.text}>☐ {c.text}</li>)}
+              </ul>
+            )}
             {t.history.length > 0 && (
               <button className="self-start text-[11px] font-medium text-accent underline-offset-2 hover:underline"
                 onClick={() => setHistoryOf(t)}>
@@ -237,8 +243,6 @@ export function TemplatesScreen() {
             )}
             <div className="mt-auto flex gap-1.5 border-t border-line pt-2.5">
               <button className="btn btn-primary px-2 py-0.5 text-xs"
-                onClick={() => generate([t.id])}>다음 주기 생성</button>
-              <button className="btn btn-ghost px-2 py-0.5 text-xs"
                 onClick={() => setEditor({ tpl: t })}>편집</button>
               <button className="btn btn-danger ml-auto px-2 py-0.5 text-xs"
                 onClick={() => { if (window.confirm('템플릿을 삭제할까요? (이미 생성된 TASK는 유지됩니다)')) store.deleteTemplate(t.id) }}>삭제</button>

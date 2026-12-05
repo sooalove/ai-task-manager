@@ -27,7 +27,32 @@ describe('화면 렌더 스모크', () => {
     render(<TemplatesScreen />)
     expect(screen.getByText('업무 프로세스 템플릿')).toBeInTheDocument()
     expect(screen.getByText('BI/DW 데이터 추출')).toBeInTheDocument()
-    expect(screen.getAllByText('다음 주기 생성').length).toBeGreaterThan(0)
+    // '다음 주기 생성'은 반복 설정으로 대체되어 제거됨
+    expect(screen.queryByText('다음 주기 생성')).toBeNull()
+    expect(screen.queryByText('전체 다음 주기 생성')).toBeNull()
+  })
+
+  it('템플릿 카드가 하위 TASK 목록을 보여준다', () => {
+    const d = useAppStore.getState().data
+    const tpl = d.templates[0]
+    useAppStore.setState({
+      data: {
+        ...d,
+        currentPartId: tpl.partId,
+        templates: [{
+          ...tpl,
+          children: [
+            { title: '자료 수집', estimatedHours: 2, checklist: [{ text: '원장 확인' }] },
+            { title: '보고서 작성', estimatedHours: 3, checklist: [] },
+          ],
+        }],
+      },
+    })
+    render(<TemplatesScreen />)
+    expect(screen.getByText('자료 수집')).toBeInTheDocument()
+    expect(screen.getByText('보고서 작성')).toBeInTheDocument()
+    expect(screen.getByText('하위 2개')).toBeInTheDocument()
+    expect(screen.getByText('☑ 1')).toBeInTheDocument() // 하위의 체크리스트 개수
   })
 
   it('설정 화면이 기본값과 구성원을 렌더한다', () => {
