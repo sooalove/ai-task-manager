@@ -7,9 +7,10 @@ import { isSeriesLast } from '../../domain/recurrence'
 import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
+import { barSpan } from '../ganttUtils'
 import { TaskBar } from '../components/TaskBar'
 import { PeriodBar } from '../components/PeriodBar'
-import { TimelineHeader, TodayOverlay, timelineVars } from '../components/TimelineGrid'
+import { TimelineHeader, TimelineScroller, TodayOverlay, timelineVars } from '../components/TimelineGrid'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, STATUS_LABEL, todayISO } from '../format'
 import { usePeriod } from '../usePeriod'
@@ -96,10 +97,19 @@ export function PartTasksTab() {
         {!v.isParent && (
           <span className="shrink-0 text-xs text-ink-faint">{memberName(v.task.assigneeId)}</span>
         )}
-        {isAtRisk(v, today, settings) && <Badge tone="red">🚨</Badge>}
+        {isAtRisk(v, today, settings) && <Badge tone="red">🚨 지연 임박</Badge>}
         {effortBadge(v)}
-        {varianceOf(v) && <Badge tone="yellow">⚠️</Badge>}
+        {varianceOf(v) && <Badge tone="yellow">⚠️ 공수편차</Badge>}
         {isSeriesLast(v.task, tasks) && <Badge tone="yellow">🔁 반복 끝</Badge>}
+        {!barSpan(v, pd.days) && (
+          <button
+            className="shrink-0 rounded border border-line bg-sunken px-1.5 py-px text-[10px] font-semibold text-ink-soft transition-colors hover:border-accent hover:text-accent"
+            title={`${v.startDate} ~ ${v.endDate} 일정 — 클릭하면 그 기간으로 이동합니다`}
+            onClick={() => pd.goTo(v.startDate)}
+          >
+            {v.endDate < pd.days[0] ? '←' : '→'} {v.startDate.slice(5)}~{v.endDate.slice(5)}
+          </button>
+        )}
         {!v.isParent && v.status !== 'DONE' && (
           <button className="btn btn-ghost ml-auto shrink-0 px-1.5 py-0.5 text-xs"
             onClick={() => setCompleting(v.task.id)}>완료</button>
@@ -148,7 +158,7 @@ export function PartTasksTab() {
         <button className="btn btn-primary ml-auto"
           onClick={() => setModal({ mode: 'create' })}>+ 새 TASK 등록</button>
       </div>
-      <div className="ui-card overflow-x-auto">
+      <TimelineScroller className="ui-card overflow-x-auto" scrollToToday={pd.scale === 'month' && pd.showsToday}>
         <div className="relative" style={timelineVars(pd.days, pd.scale, LABEL_W)}>
           <TodayOverlay days={pd.days} scale={pd.scale} today={today} />
           <TimelineHeader days={pd.days} scale={pd.scale} today={today} label="TASK" />
@@ -163,7 +173,7 @@ export function PartTasksTab() {
             </div>
           ))}
         </div>
-      </div>
+      </TimelineScroller>
       {modal && <TaskModal state={modal} onClose={() => setModal(null)} onSwitch={setModal} />}
       {completing && <CompleteDialog taskId={completing} onClose={() => setCompleting(null)} />}
     </div>

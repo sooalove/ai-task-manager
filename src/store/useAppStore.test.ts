@@ -571,3 +571,43 @@ describe('반복 시리즈 삭제 (deleteSeriesTasks)', () => {
     expect(remain(store)).toEqual([])
   })
 })
+
+describe('체크리스트 체크 시 자동 착수 (H2)', () => {
+  it('첫 항목을 체크하면 예정 → 진행 중으로 바뀐다', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTask(mkInput({
+      title: '체크 작업',
+      checklist: [{ id: 'c1', text: '1단계', done: false }, { id: 'c2', text: '2단계', done: false }],
+    }))
+    expect(r.ok).toBe(true)
+    const id = r.ok ? r.id : ''
+    expect(store.getState().data.tasks.find((t) => t.id === id)!.status).toBe('TODO')
+
+    store.getState().toggleChecklistItem(id, 'c1')
+    expect(store.getState().data.tasks.find((t) => t.id === id)!.status).toBe('IN_PROGRESS')
+  })
+
+  it('체크를 모두 해제해도 진행 중 상태는 유지된다 (착수 사실은 남는다)', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTask(mkInput({
+      title: '체크 작업2', checklist: [{ id: 'c1', text: '1단계', done: false }],
+    }))
+    const id = r.ok ? r.id : ''
+    store.getState().toggleChecklistItem(id, 'c1')
+    store.getState().toggleChecklistItem(id, 'c1')
+    const t = store.getState().data.tasks.find((x) => x.id === id)!
+    expect(t.checklist[0].done).toBe(false)
+    expect(t.status).toBe('IN_PROGRESS')
+  })
+
+  it('완료된 TASK는 체크를 바꿔도 완료 상태를 유지한다', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTask(mkInput({
+      title: '체크 작업3', checklist: [{ id: 'c1', text: '1단계', done: false }],
+    }))
+    const id = r.ok ? r.id : ''
+    store.getState().completeTask(id, 1)
+    store.getState().toggleChecklistItem(id, 'c1')
+    expect(store.getState().data.tasks.find((x) => x.id === id)!.status).toBe('DONE')
+  })
+})

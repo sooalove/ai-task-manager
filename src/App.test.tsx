@@ -4,9 +4,11 @@ import { makeSeed } from './data/seed'
 import { emptyData } from './data/repository'
 import { useAppStore } from './store/useAppStore'
 import App from './App'
+import { resetSessionView } from './ui/usePeriod'
 
 describe('App', () => {
   beforeEach(() => {
+    resetSessionView()
     useAppStore.setState({ data: { ...makeSeed('2026-12-09'), loggedInMemberId: undefined }, loadError: false })
   })
   afterEach(() => cleanup())

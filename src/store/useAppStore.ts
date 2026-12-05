@@ -524,10 +524,16 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
       },
 
       toggleChecklistItem(taskId, itemId) {
-        mapTask(taskId, (t) => ({
-          ...t,
-          checklist: t.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done } : c)),
-        }))
+        mapTask(taskId, (t) => {
+          const checklist = t.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done } : c))
+          // 항목을 하나라도 체크하면 착수한 것으로 본다 (예정 → 진행 중 자동 전환)
+          const started = checklist.some((c) => c.done)
+          return {
+            ...t,
+            checklist,
+            status: t.status === 'TODO' && started ? 'IN_PROGRESS' : t.status,
+          }
+        })
       },
 
       setProgress(taskId, progress) {

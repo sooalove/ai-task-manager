@@ -6,6 +6,7 @@ import { MyDashboard } from './ui/screens/MyDashboard'
 import { PartOverview } from './ui/screens/PartOverview'
 import { TemplatesScreen } from './ui/screens/TemplatesScreen'
 import { SettingsScreen } from './ui/screens/SettingsScreen'
+import { resetSessionView } from './ui/usePeriod'
 
 const NAV = [
   ['my', '내 일정'],
@@ -63,6 +64,15 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('my')
 
   const me = data.members.find((m) => m.id === data.loggedInMemberId)
+  // 로그인한 사람이 바뀌면 첫 화면을 '내 일정'으로 되돌린다 (공용 PC에서 이전 사용자 화면이 남지 않게)
+  const [lastMemberId, setLastMemberId] = useState(data.loggedInMemberId)
+  if (data.loggedInMemberId !== lastMemberId) {
+    setLastMemberId(data.loggedInMemberId)
+    if (data.loggedInMemberId) {
+      setScreen('my')
+      resetSessionView()
+    }
+  }
   const myPart = data.parts.find((p) => p.id === me?.partId)
 
   if (loadError) return <RecoveryScreen /> // 손상 복구는 로그인 게이트보다 먼저

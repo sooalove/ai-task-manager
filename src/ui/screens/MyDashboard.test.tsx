@@ -3,9 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from '../../data/seed'
 import { useAppStore } from '../../store/useAppStore'
 import { MyDashboard } from './MyDashboard'
+import { resetSessionView } from '../usePeriod'
 
 describe('MyDashboard', () => {
   beforeEach(() => {
+    resetSessionView()
     // 시드를 결정적 상태로 주입 (박대리가 현재 사용자)
     useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
   })
@@ -58,6 +60,7 @@ describe('저장 후 가시성 안내', () => {
   }
 
   beforeEach(() => {
+    resetSessionView()
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-09T10:00:00')) // 수요일 → 주간 뷰 12/7~12/11
     useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
@@ -100,7 +103,7 @@ describe('저장 후 가시성 안내', () => {
     render(<MyDashboard />)
     createVia('남의 작업', { assignee: choi.id })
     expect(screen.getByText(/담당자가 최사원/)).toBeInTheDocument()
-    expect(screen.getByText(/파트 전체/)).toBeInTheDocument()
+    expect(screen.getByText(/파트 전체 화면에서 확인/)).toBeInTheDocument()
   })
 
   it('내 담당 + 이번 주로 저장되면 안내 없이 바로 보인다', () => {
@@ -111,7 +114,7 @@ describe('저장 후 가시성 안내', () => {
   })
 })
 
-describe('미배정·지연 위험 패널', () => {
+describe('미배정·지연 임박 패널', () => {
   function loginAs2(name: string) {
     const d = useAppStore.getState().data
     const m = d.members.find((x) => x.name === name)!
@@ -121,6 +124,7 @@ describe('미배정·지연 위험 패널', () => {
     return m
   }
   beforeEach(() => {
+    resetSessionView()
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-09T10:00:00'))
     useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
@@ -146,7 +150,7 @@ describe('미배정·지연 위험 패널', () => {
     expect(t.assigneeId).toBe(me.id)
   })
 
-  it('지연 위험 패널에 기한 내 불가 TASK가 표시된다', () => {
+  it('지연 임박 패널에 기한 내 불가 TASK가 표시된다', () => {
     loginAs2('박대리')
     const choi = useAppStore.getState().data.members.find((m) => m.name === '최사원')!
     const r = useAppStore.getState().createTask({
@@ -156,7 +160,7 @@ describe('미배정·지연 위험 패널', () => {
     })
     if (!r.ok) throw new Error(r.error)
     render(<MyDashboard />)
-    expect(screen.getByText('지연 위험')).toBeInTheDocument()
+    expect(screen.getByText('파트 전체 지연 임박')).toBeInTheDocument()
     expect(screen.getByText(/불가능 미션/)).toBeInTheDocument()
     expect(screen.getAllByText(/기한 내 불가/).length).toBeGreaterThan(0)
   })
@@ -172,6 +176,7 @@ describe('완료 제외 · 드래그 배치', () => {
     return m
   }
   beforeEach(() => {
+    resetSessionView()
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-09T10:00:00'))
     useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
@@ -220,6 +225,7 @@ describe('완료 제외 · 드래그 배치', () => {
 
 describe('타임라인 바 드래그 이동', () => {
   beforeEach(() => {
+    resetSessionView()
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-09T10:00:00'))
     useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
@@ -254,6 +260,7 @@ describe('타임라인 바 드래그 이동', () => {
 
 describe('계층 표시 · 기간 단위 전환', () => {
   beforeEach(() => {
+    resetSessionView()
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-09T10:00:00')) // 수
     const d = makeSeed('2026-12-09')
@@ -290,6 +297,7 @@ describe('계층 표시 · 기간 단위 전환', () => {
 
 describe('바와 제목 분리', () => {
   beforeEach(() => {
+    resetSessionView()
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-09T10:00:00'))
     const d = makeSeed('2026-12-09')
@@ -322,6 +330,7 @@ describe('바와 제목 분리', () => {
 
 describe('하위 TASK 접기', () => {
   beforeEach(() => {
+    resetSessionView()
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-09T10:00:00'))
     const d = makeSeed('2026-12-09')
@@ -344,5 +353,79 @@ describe('하위 TASK 접기', () => {
     expect(timeline().queryByText(/운영 배포 및 점검/)).toBeNull()
     fireEvent.click(screen.getByLabelText('CRM 시스템 배포 하위 펼치기'))
     expect(timeline().getAllByText(/운영 배포 및 점검/).length).toBeGreaterThan(0)
+  })
+})
+
+describe('빈 상태 CTA와 일괄 저장 안내 (M5·H4)', () => {
+  function loginAs(name: string) {
+    const d = useAppStore.getState().data
+    const m = d.members.find((x) => x.name === name)!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: m.id, currentMemberId: m.id, currentPartId: m.partId },
+    })
+    return m
+  }
+
+  beforeEach(() => {
+    resetSessionView()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('배정이 없으면 빈 상태에 등록 CTA가 나온다', () => {
+    const me = loginAs('박대리')
+    // 내 TASK를 모두 비운다
+    const d = useAppStore.getState().data
+    useAppStore.setState({
+      data: { ...d, tasks: d.tasks.filter((t) => t.assigneeId !== me.id) },
+    })
+    render(<MyDashboard />)
+    expect(screen.getByText('이 기간에 배정된 TASK가 없습니다.')).toBeInTheDocument()
+    expect(screen.getByText('+ 이 기간에 TASK 등록')).toBeInTheDocument()
+  })
+
+  it('지난 기간에 미완료가 있으면 그 기간으로 가는 버튼이 나온다', () => {
+    const me = loginAs('박대리')
+    const d = useAppStore.getState().data
+    useAppStore.setState({
+      data: {
+        ...d,
+        tasks: [
+          ...d.tasks.filter((t) => t.assigneeId !== me.id),
+          {
+            id: 'old1', partId: me.partId, cycleType: 'SINGLE', title: '지난 미완료',
+            assigneeId: me.id, startDate: '2026-11-23', endDate: '2026-11-27',
+            status: 'TODO', estimatedHours: 2, progress: 0, checklist: [],
+            createdAt: '', updatedAt: '',
+          },
+        ],
+      },
+    })
+    render(<MyDashboard />)
+    fireEvent.click(screen.getByText(/이전 기간 미완료 1건 보기/))
+    expect(screen.getAllByText(/지난 미완료/).length).toBeGreaterThan(0)
+  })
+
+  it('상위+하위 일괄 등록도 저장 안내에 걸린다 (하위가 남의 담당)', () => {
+    loginAs('김파트장')
+    const choi = useAppStore.getState().data.members.find((m) => m.name === '최사원')!
+    render(<MyDashboard />)
+    fireEvent.click(screen.getByText('+ 새 TASK 등록'))
+    fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: '묶음 작업' } })
+    fireEvent.click(screen.getByText('+ 하위 행 추가'))
+    fireEvent.change(screen.getByLabelText('하위 1 제목'), { target: { value: '하위A' } })
+    // 하위 담당자를 최사원으로만 지정
+    const d = useAppStore.getState().data
+    d.members.filter((m) => m.partId === choi.partId).forEach((m) => {
+      const box = screen.queryByLabelText(`하위 1 담당자 ${m.name}`) as HTMLInputElement | null
+      if (box && box.checked !== (m.id === choi.id)) fireEvent.click(box)
+    })
+    fireEvent.click(screen.getByText('저장'))
+    expect(screen.getByText(/하위 1건은 최사원 담당/)).toBeInTheDocument()
   })
 })

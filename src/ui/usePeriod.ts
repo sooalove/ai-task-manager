@@ -36,9 +36,38 @@ export function movePrevNext(scale: PeriodScale, anchorISO: string, dir: 1 | -1)
   return toISO(addMonths(toDate(anchorISO), dir))
 }
 
+// 화면을 오갈 때 보던 기간·배율을 유지한다 (세션 내 메모리 — 탭 전환으로 리셋되지 않게)
+const sessionView: { scale: PeriodScale; anchor: string | null } = { scale: 'week', anchor: null }
+
+/** 현재 보는 기간이 '오늘'을 품고 있는지 — 월 전환 시 기준 결정에 쓴다 */
+export function containsToday(scale: PeriodScale, anchorISO: string, todayISO: string): boolean {
+  const days = displayDays(scale, anchorISO)
+  return days[0] <= todayISO && todayISO <= days[days.length - 1]
+}
+
 export function usePeriod() {
-  const [scale, setScale] = useState<PeriodScale>('week')
-  const [anchor, setAnchor] = useState(() => weekendAdjustedAnchor(format(new Date(), 'yyyy-MM-dd')))
+  const todayStr = format(new Date(), 'yyyy-MM-dd')
+  const [scale, setScaleState] = useState<PeriodScale>(sessionView.scale)
+  const [anchor, setAnchorState] = useState(() => sessionView.anchor ?? weekendAdjustedAnchor(todayStr))
+
+  const setAnchor = (next: string | ((prev: string) => string)) =>
+    setAnchorState((prev) => {
+      const v = typeof next === 'function' ? next(prev) : next
+      sessionView.anchor = v
+      return v
+    })
+
+  // 배율 전환: 지금 보던 기간이 오늘과 무관하면 기준을 오늘로 되돌린다
+  // (지난 주를 보다 '월'을 누르면 엉뚱한 지난 달로 점프하던 문제)
+  const setScale = (next: PeriodScale) => {
+    sessionView.scale = next
+    setScaleState(next)
+    if (!containsToday(scale, anchor, todayStr)) {
+      const stillShowsToday = containsToday(next, anchor, todayStr)
+      if (!stillShowsToday) setAnchor(weekendAdjustedAnchor(todayStr))
+    }
+  }
+
   const days = displayDays(scale, anchor)
   return {
     scale,
@@ -46,9 +75,16 @@ export function usePeriod() {
     anchor,
     days,
     label: periodLabel(scale, days, anchor),
+    showsToday: containsToday(scale, anchor, todayStr),
     prev: () => setAnchor((a) => movePrevNext(scale, a, -1)),
     next: () => setAnchor((a) => movePrevNext(scale, a, 1)),
-    today: () => setAnchor(weekendAdjustedAnchor(format(new Date(), 'yyyy-MM-dd'))),
+    today: () => setAnchor(weekendAdjustedAnchor(todayStr)),
     goTo: (iso: string) => setAnchor(iso),
   }
+}
+
+/** 테스트용 — 세션에 남은 기간 상태 초기화 */
+export function resetSessionView() {
+  sessionView.scale = 'week'
+  sessionView.anchor = null
 }

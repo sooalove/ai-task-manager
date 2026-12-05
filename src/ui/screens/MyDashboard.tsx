@@ -12,7 +12,7 @@ import { barSpan } from '../ganttUtils'
 import { PeriodBar } from '../components/PeriodBar'
 import { ProgressBar } from '../components/ProgressBar'
 import { TaskBar } from '../components/TaskBar'
-import { TimelineHeader, TodayOverlay, barColStyle, timelineVars } from '../components/TimelineGrid'
+import { TimelineHeader, TimelineScroller, TodayOverlay, barColStyle, timelineVars } from '../components/TimelineGrid'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, STATUS_LABEL, todayISO } from '../format'
 import { usePeriod } from '../usePeriod'
@@ -20,13 +20,16 @@ import { usePeriod } from '../usePeriod'
 // 제목 열 폭: 화면 폭에 따라 자동 조절 (좁을 때 좁게, 넓을 때 넉넉히)
 const LABEL_W = 'clamp(120px, 18vw, 280px)'
 
-function SummaryCard({ label, items, dot }: { label: string; items: TaskView[]; dot: string }) {
+function SummaryCard({ label, items, dot, note }: {
+  label: string; items: TaskView[]; dot: string; note?: string
+}) {
   const hours = items.reduce((s, v) => s + v.estimatedHours, 0)
   return (
     <div className="ui-card p-4">
       <div className="flex items-center gap-1.5">
         <span aria-hidden className={`h-2 w-2 rounded-full ${dot}`} />
         <span className="text-xs font-semibold text-ink-soft">{label}</span>
+        {note && <span className="text-[11px] font-medium text-ink-faint">{note}</span>}
       </div>
       <div className="mt-1.5 text-[22px] font-bold tracking-tight">
         {items.length}건 <span className="text-sm font-medium text-ink-faint">/ {fmtH(hours)}</span>
@@ -76,15 +79,28 @@ export function MyDashboard() {
     .filter((g) => g.visible.length > 0)
 
   // 방금 저장한 TASK가 현재 화면 조건(내 담당·보는 기간) 밖이면 사유 안내
+  // 상위(묶음) TASK로 저장된 경우도 포함해 찾는다 — 하위 일괄 등록의 저장 결과가 상위 id이기 때문
   const savedView = savedId
-    ? flattenViews(views).find((v) => !v.isParent && v.task.id === savedId)
+    ? flattenViews(views).find((v) => v.task.id === savedId)
     : undefined
-  const savedIsMine = savedView?.task.assigneeId === me
+  // 상위 TASK는 하위 담당자들이 실제 수행자 — 내 담당 하위가 있으면 '내 것'으로 본다
+  const savedIsMine = savedView?.isParent
+    ? savedView.children.some((c) => c.task.assigneeId === me)
+    : savedView?.task.assigneeId === me
   const savedInWeek = savedView ? inRange(savedView) : false
   const savedHidden = savedView && !(savedIsMine && savedInWeek)
-  const savedAssigneeName = savedView?.task.assigneeId
-    ? members.find((m) => m.id === savedView.task.assigneeId)?.name ?? '알 수 없음'
-    : '미배정'
+  const savedChildCount = savedView?.isParent ? savedView.children.length : 0
+  const savedAssigneeName = savedView?.isParent
+    ? [...new Set(savedView.children.map((c) =>
+        members.find((m) => m.id === c.task.assigneeId)?.name ?? '미배정'))].join(' · ')
+    : savedView?.task.assigneeId
+      ? members.find((m) => m.id === savedView.task.assigneeId)?.name ?? '알 수 없음'
+      : '미배정'
+
+  // 빈 상태 안내용: 보는 기간보다 앞에 있는 내 미완료 TASK (늦은 것부터)
+  const prevPending = mine
+    .filter((v) => v.status !== 'DONE' && v.endDate < firstDay)
+    .sort((a, b) => b.startDate.localeCompare(a.startDate))
 
   // 등록·조절 시 참고용: 파트 전체의 미배정 / 지연 위험 TASK
   const allLeaves = flattenViews(views).filter((v) => !v.isParent)
@@ -218,7 +234,11 @@ export function MyDashboard() {
         <div className="animate-pop-in flex flex-wrap items-center gap-2 rounded-ctl border border-notice-line bg-notice-bg px-3.5 py-2.5 text-sm text-notice-text">
           <span>✓ 저장됨: <b>{savedView.task.title}</b> —</span>
           {!savedIsMine ? (
-            <span>담당자가 {savedAssigneeName}이어서 내 일정에는 표시되지 않습니다. 파트 전체 화면에서 확인하세요.</span>
+            <span>
+              {savedChildCount > 0
+                ? `하위 ${savedChildCount}건은 ${savedAssigneeName} 담당이어서 내 일정에는 표시되지 않습니다. 파트 전체 화면에서 확인하세요.`
+                : `담당자가 ${savedAssigneeName}이어서 내 일정에는 표시되지 않습니다. 파트 전체 화면에서 확인하세요.`}
+            </span>
           ) : (
             <>
               <span>{savedView.startDate}~{savedView.endDate} 일정이라 지금 보는 주에는 없습니다.</span>
@@ -233,9 +253,9 @@ export function MyDashboard() {
         </div>
       )}
       <div className="grid grid-cols-3 gap-3">
-        <SummaryCard label="예정" items={buckets.todo} dot="bg-todo" />
-        <SummaryCard label="진행 중" items={buckets.doing} dot="bg-doing" />
-        <SummaryCard label="지연 임박" items={buckets.atRisk} dot="bg-risk" />
+        <SummaryCard label="예정" items={buckets.todo} dot="bg-todo" note="내 TASK" />
+        <SummaryCard label="진행 중" items={buckets.doing} dot="bg-doing" note="내 TASK" />
+        <SummaryCard label="지연 임박" items={buckets.atRisk} dot="bg-risk" note="내 TASK" />
       </div>
       <div className="ui-card p-4">
         <div className="flex items-center justify-between gap-2 pb-3">
@@ -254,7 +274,7 @@ export function MyDashboard() {
             onClick={() => setModal({ mode: 'create' })}
           >+ 새 TASK 등록</button>
         </div>
-        <div className="overflow-x-auto">
+        <TimelineScroller className="overflow-x-auto" scrollToToday={pd.scale === 'month' && pd.showsToday}>
           <div className="relative" style={timelineVars(pd.days, pd.scale, LABEL_W)}>
             <TodayOverlay days={pd.days} scale={pd.scale} today={today} />
             {dragging && (
@@ -275,7 +295,26 @@ export function MyDashboard() {
               </div>
             )}
             <TimelineHeader days={pd.days} scale={pd.scale} today={today} label="TASK" />
-            {groups.length === 0 && <p className="py-8 text-center text-sm text-ink-faint">이 기간에 배정된 TASK가 없습니다.</p>}
+            {groups.length === 0 && (
+              <div className="flex flex-col items-center gap-2.5 py-8 text-center">
+                <p className="m-0 text-sm text-ink-faint">이 기간에 배정된 TASK가 없습니다.</p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {prevPending.length > 0 && (
+                    <button className="btn btn-ghost text-xs"
+                      onClick={() => pd.goTo(prevPending[0].startDate)}>
+                      ← 이전 기간 미완료 {prevPending.length}건 보기
+                    </button>
+                  )}
+                  {!pd.showsToday && (
+                    <button className="btn btn-ghost text-xs" onClick={pd.today}>오늘로 이동</button>
+                  )}
+                  <button className="btn btn-primary text-xs"
+                    onClick={() => setModal({ mode: 'create', prefill: { startDate: firstDay, endDate: firstDay } })}>
+                    + 이 기간에 TASK 등록
+                  </button>
+                </div>
+              </div>
+            )}
             <div data-testid="timeline-rows" className="pt-1">
             {groups.map((g) =>
               g.v.isParent ? (
@@ -304,7 +343,7 @@ export function MyDashboard() {
               ))}
             </div>
           </div>
-        </div>
+        </TimelineScroller>
       </div>
     </div>
       <aside className="flex min-w-0 flex-col gap-4">
@@ -333,7 +372,12 @@ export function MyDashboard() {
           </div>
         </div>
         <div className="ui-card p-4">
-          <h3 className="pb-2 text-sm font-bold">지연 위험 <span className="font-medium text-ink-faint">({riskyAll.length})</span></h3>
+          <h3 className="pb-2 text-sm font-bold">
+            파트 전체 지연 임박 <span className="font-medium text-ink-faint">({riskyAll.length})</span>
+          </h3>
+          <p className="pb-2 text-[11px] leading-4 text-ink-faint">
+            마감이 임박했거나, 남은 공수를 기한 내에 소화하기 어려운 TASK — 담당자와 무관하게 파트 전체를 봅니다.
+          </p>
           {riskyAll.length === 0 && <p className="text-xs text-ink-faint">없음 — 모든 TASK가 일정 안에 있습니다.</p>}
           <div className="flex flex-col gap-2">
             {riskyAll.map((v) => {

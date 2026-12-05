@@ -5,6 +5,7 @@ import { partData, useAppStore, type GenResult } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
 import { Modal } from '../components/Modal'
 import { CYCLE_LABEL, fmtH, todayISO } from '../format'
+import { periodKeyLabel } from '../../domain/recurrence'
 
 type RepeatCycle = Exclude<CycleType, 'SINGLE'>
 const toLines = (items: { text: string }[]) => items.map((c) => c.text).join('\n')
@@ -173,7 +174,7 @@ export function TemplatesScreen() {
             </div>
             <div className="text-xs text-ink-faint">
               하위 {t.children.length}개 · 체크리스트 {t.checklist.length}개
-              {t.lastGeneratedPeriodKey && ` · 마지막 생성: ${t.lastGeneratedPeriodKey}`}
+              {t.lastGeneratedPeriodKey && ` · 마지막 생성: ${periodKeyLabel(t.lastGeneratedPeriodKey)}`}
             </div>
             <div className="mt-auto flex gap-1.5 border-t border-line pt-2.5">
               <button className="btn btn-primary px-2 py-0.5 text-xs"

@@ -8,7 +8,7 @@ import { Badge } from '../components/Badge'
 import { Modal } from '../components/Modal'
 import { TaskBar } from '../components/TaskBar'
 import { PeriodBar } from '../components/PeriodBar'
-import { TimelineHeader, TodayOverlay, timelineVars, weekStartSet } from '../components/TimelineGrid'
+import { TimelineHeader, TimelineScroller, TodayOverlay, timelineVars, weekStartSet } from '../components/TimelineGrid'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, todayISO } from '../format'
 import { usePeriod } from '../usePeriod'
@@ -21,6 +21,8 @@ const LOAD_CELL: Record<LoadStatus, string> = {
   OK: 'bg-load-ok-bg text-load-ok-text',
   IDLE: 'bg-load-idle-bg text-load-idle-text',
 }
+// 아무것도 배정되지 않은 날은 '여유'가 아니라 빈 칸 — 경고색이 반복되면 신호가 죽는다
+const EMPTY_CELL = 'bg-surface text-ink-faint'
 const LOAD_TEXT: Record<LoadStatus, string> = {
   OVERLOAD: 'text-load-over-text',
   OK: 'text-load-ok-text',
@@ -106,6 +108,9 @@ export function PartMembersTab() {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <PeriodBar scale={pd.scale} onScale={pd.setScale} label={pd.label} onPrev={pd.prev} onToday={pd.today} onNext={pd.next} />
+        <span className="hidden text-xs text-ink-faint lg:inline">
+          💡 가동률 칸을 클릭하면 연차·반차·가용시간을 등록할 수 있습니다
+        </span>
         <div className="ml-auto flex gap-1.5">
           {filterBtn('ALL', '전체 인원')}
           {filterBtn('OVERLOAD', '🔥 과부하만')}
@@ -113,7 +118,7 @@ export function PartMembersTab() {
           {filterBtn('RISK', '🚨 지연임박만')}
         </div>
       </div>
-      <div className="ui-card max-h-[75vh] overflow-auto">
+      <TimelineScroller className="ui-card max-h-[75vh] overflow-auto" scrollToToday={pd.scale === 'month' && pd.showsToday}>
         <div className="relative min-w-[800px]" style={timelineVars(pd.days, pd.scale, LABEL_W)}>
           <TodayOverlay days={pd.days} scale={pd.scale} today={today} />
           <TimelineHeader days={pd.days} scale={pd.scale} today={today} label="파트원 (가동률)" />
@@ -131,23 +136,32 @@ export function PartMembersTab() {
                   </span>
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold">{m.name}{m.role === 'LEADER' ? ' (파트장)' : ''}</div>
-                    <div className={`text-xs font-medium ${LOAD_TEXT[week.status]}`}>
-                      {LOAD_ICON[week.status]} {LOAD_NAME[week.status]} (합 {fmtH(week.totalHours)})
+                    <div className={`text-xs font-medium ${week.totalHours === 0 ? 'text-ink-faint' : LOAD_TEXT[week.status]}`}>
+                      {week.totalHours === 0
+                        ? '배정 없음'
+                        : <>{LOAD_ICON[week.status]} {LOAD_NAME[week.status]} (합 {fmtH(week.totalHours)})</>}
                     </div>
                   </div>
                 </div>
                 {loads.map((l: DayLoad, i: number) => (
                   <button
                     key={l.date}
-                    className={`border-l px-1 py-2 text-center transition-shadow hover:shadow-[inset_0_0_0_2px_var(--color-focus)] ${
+                    className={`group/cell relative border-l px-1 py-2 text-center transition-shadow hover:shadow-[inset_0_0_0_2px_var(--color-focus)] ${
                       weekStarts.has(i) ? 'border-line-strong/80' : 'border-line/70'
-                    } ${pd.scale === 'month' ? 'text-[11px]' : 'text-xs'} ${LOAD_CELL[l.status]}`}
+                    } ${pd.scale === 'month' ? 'text-[11px]' : 'text-xs'} ${
+                      l.hours === 0 ? EMPTY_CELL : LOAD_CELL[l.status]
+                    }`}
                     onClick={() => setCapCell({ member: m, date: l.date })}
-                    title="클릭해서 연차·반차·가용시간 등록"
+                    aria-label={`${m.name} ${l.date} 가용시간 설정`}
+                    title={`${m.name} · ${l.date} — 배정 ${fmtH(l.hours)} / 가용 ${fmtH(l.availableHours)}\n클릭해서 연차·반차·가용시간 등록`}
                   >
                     <span className="font-semibold">
-                      {fmtH(l.hours)}{pd.scale !== 'month' && <> {LOAD_ICON[l.status]}</>}
+                      {l.hours === 0
+                        ? <span className="text-ink-faint/70">·</span>
+                        : <>{fmtH(l.hours)}{pd.scale !== 'month' && <> {LOAD_ICON[l.status]}</>}</>}
                     </span>
+                    {/* 셀이 누를 수 있다는 단서 — 호버 시 + 표시 */}
+                    <span aria-hidden className="pointer-events-none absolute right-0.5 top-0.5 hidden text-[9px] font-bold text-accent group-hover/cell:block">＋</span>
                     {l.capacityLabel && (
                       <div className={`mt-0.5 font-bold ${pd.scale === 'month' ? 'text-[10px]' : 'text-[11px]'}`}>{l.capacityLabel}</div>
                     )}
@@ -176,7 +190,7 @@ export function PartMembersTab() {
             </Fragment>
           ))}
         </div>
-      </div>
+      </TimelineScroller>
       {unassigned.length > 0 && (
         <div className="rounded-ctl border border-notice-line bg-notice-bg p-3.5 text-sm">
           <p className="mb-1.5 font-semibold text-notice-text">⚠️ 미배정 TASK {unassigned.length}건 — 담당자를 지정하세요</p>

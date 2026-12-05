@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { displayDays, movePrevNext, periodLabel } from './usePeriod'
+import { containsToday, displayDays, movePrevNext, periodLabel } from './usePeriod'
 
 describe('displayDays', () => {
   it('일 단위: 해당 날짜 하루 (주말이면 다음 평일)', () => {
@@ -36,5 +36,14 @@ describe('movePrevNext', () => {
   it('주: ±7일, 월: ±1개월', () => {
     expect(movePrevNext('week', '2026-12-09', 1)).toBe('2026-12-16')
     expect(movePrevNext('month', '2026-12-09', 1).slice(0, 7)).toBe('2027-01')
+  })
+})
+
+describe('containsToday', () => {
+  it('보는 기간이 오늘을 품는지 판정한다', () => {
+    expect(containsToday('week', '2026-12-09', '2026-12-09')).toBe(true)
+    expect(containsToday('week', '2026-12-02', '2026-12-09')).toBe(false)
+    expect(containsToday('month', '2026-12-02', '2026-12-09')).toBe(true) // 같은 달
+    expect(containsToday('month', '2026-11-30', '2026-12-09')).toBe(false) // 11월
   })
 })

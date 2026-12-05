@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { addDays, addMonths } from 'date-fns'
 import type { ChecklistItem, CycleType, ID, RecurrenceRule } from '../types'
 import { CYCLE_TYPES } from '../types'
 import { countWorkingDays, nextWorkingDayOnOrAfter, toDate, toISO, weekDatesOf, weekendAdjustedAnchor } from '../domain/dates'
 import { buildTaskViews } from '../domain/progress'
+import { divideHours } from '../domain/effort'
 import { isSeriesLast, MAX_OCCURRENCES, NO_END_HORIZON_MONTHS, RECUR_UNIT_LABEL, seriesEndNote, seriesOccurrences } from '../domain/recurrence'
 import { partData, useAppStore, type ChildRowInput, type TaskInput } from '../store/useAppStore'
 import { Badge } from './components/Badge'
@@ -85,6 +86,16 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   const [repeatUntil, setRepeatUntil] = useState('')
   const [repeatCount, setRepeatCount] = useState(10)
   const [error, setError] = useState<string | null>(null)
+  const titleRef = useRef<HTMLInputElement>(null)
+
+  // 오류는 모달 아래쪽에 뜨는데 문제 필드는 위에 있다 — 해당 필드로 스크롤·포커스시킨다
+  const fail = (msg: string, focus?: 'title') => {
+    setError(msg)
+    if (focus === 'title' && titleRef.current) {
+      titleRef.current.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+      titleRef.current.focus()
+    }
+  }
 
   const hasChildRows = isComposeMode && childRows.length > 0
   const multiAssigned = isComposeMode && selectedAssignees.length >= 2
@@ -123,6 +134,11 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
     setRepeatEndType(t)
     if (t === 'UNTIL' && !repeatUntil) setRepeatUntil(toISO(addMonths(toDate(startDate), 3)))
   }
+
+  // 멀티 담당 분할 미리보기 — 실제 배분 규칙(0.5h 단위)과 같은 계산을 쓴다
+  const splitShares = multiAssigned && estimatedHours >= selectedAssignees.length * settings.hourUnit
+    ? divideHours(estimatedHours, selectedAssignees.length, settings.hourUnit)
+    : null
 
   // 커스텀 속성 — 구분 기준(isHeader)은 제목보다 먼저 입력받는다
   const headerFieldDefs = (settings.customFields ?? []).filter((f) => f.isHeader)
@@ -216,7 +232,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
     if (editing) {
       const result = store.updateTask(editing.id, input)
       if (!result.ok) {
-        setError(result.error)
+        fail(result.error, result.error.includes('제목') ? 'title' : undefined)
         return
       }
       onSaved?.(editing.id)
@@ -224,14 +240,14 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       // 하위 TASK 단건 등록
       const result = store.createTask({ ...(input as TaskInput), parentTaskId })
       if (!result.ok) {
-        setError(result.error)
+        fail(result.error, result.error.includes('제목') ? 'title' : undefined)
         return
       }
       onSaved?.(result.id)
     } else if (repeatActive) {
       // 반복 설정: 규칙에 따라 회차 TASK 일괄 생성
       if (repeatPreview?.error) {
-        setError(repeatPreview.error)
+        fail(repeatPreview.error)
         return
       }
       const result = store.createRecurringTasks(
@@ -239,7 +255,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
         repeatRule,
       )
       if (!result.ok) {
-        setError(result.error)
+        fail(result.error, result.error.includes('제목') ? 'title' : undefined)
         return
       }
       onSaved?.(result.id)
@@ -257,7 +273,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
         childRows.map(({ key: _key, ...row }) => row),
       )
       if (!result.ok) {
-        setError(result.error)
+        fail(result.error, result.error.includes('제목') ? 'title' : undefined)
         return
       }
       onSaved?.(result.id)
@@ -267,7 +283,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
         ? store.createTaskForAssignees({ ...(input as TaskInput), parentTaskId: undefined }, selectedAssignees)
         : store.createTask({ ...(input as TaskInput), assigneeId: selectedAssignees[0], parentTaskId: undefined })
       if (!result.ok) {
-        setError(result.error)
+        fail(result.error, result.error.includes('제목') ? 'title' : undefined)
         return
       }
       onSaved?.(result.id)
@@ -365,6 +381,8 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
         <label className="flex flex-col gap-1.5">
           <span className="field-label">제목</span>
           <input
+            ref={titleRef}
+            aria-label="제목"
             autoFocus={headerFieldDefs.length === 0}
             className={`field ${error && !title.trim() ? 'border-risk' : ''}`}
             value={title}
@@ -491,15 +509,31 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
               <p className="text-xs text-ink-faint">선택하지 않으면 미배정으로 저장됩니다.</p>
             )}
             {selectedAssignees.length >= 2 && (
-              <p className="text-xs text-ink-faint">
-                저장 시 {selectedAssignees.length}명에게 각 {fmtH(estimatedHours / selectedAssignees.length)} 내외로 분할됩니다.
-              </p>
+              splitShares
+                ? (
+                  <p className="text-xs text-ink-faint">
+                    저장 시 {selectedAssignees.length}명에게 {splitShares.map((h) => fmtH(h)).join(' / ')}로 분할됩니다.
+                  </p>
+                ) : (
+                  <p className="text-xs font-medium text-risk-text">
+                    공수가 부족해 분할할 수 없습니다. 최소 {fmtH(selectedAssignees.length * settings.hourUnit)}
+                    ({selectedAssignees.length}명 × {fmtH(settings.hourUnit)}) 이상으로 올려주세요.
+                  </p>
+                )
             )}
           </div>
         )}
         {hasChildRows ? (
-          <div className="rounded-ctl border border-line bg-sunken p-2.5 text-ink-soft">
-            일정·공수·진행률·담당자는 아래 하위 TASK에서 입력합니다. 상위 값은 하위에서 자동 계산(롤업)됩니다.
+          <div className="flex flex-col gap-2 rounded-ctl border border-line bg-sunken p-2.5 text-ink-soft">
+            <p className="m-0">일정·공수·진행률·담당자는 아래 하위 TASK에서 입력합니다. 상위 값은 하위에서 자동 계산(롤업)됩니다.</p>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="field-label">기본 기간 — 하위 행에서 '일자 미지정'일 때 사용</span>
+              <input type="date" aria-label="기본 시작일" className="field w-[140px] py-1"
+                value={startDate} onChange={(e) => changeStartDate(e.target.value)} />
+              <span>~</span>
+              <input type="date" aria-label="기본 마감일" className="field w-[140px] py-1"
+                value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+            </div>
           </div>
         ) : isParent && view ? (
           <div className="rounded-ctl border border-line bg-sunken p-2.5 text-ink-soft">
@@ -647,7 +681,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
                       </label>
                     </div>
                     {!row.startDate && !row.endDate && (
-                      <p className="text-[11px] text-ink-faint">일자 미지정 — 저장 시 상위 기간({startDate} ~ {endDate})을 사용합니다.</p>
+                      <p className="text-[11px] text-ink-faint">일자 미지정 — 저장 시 기본 기간({startDate} ~ {endDate})을 사용합니다. 아래 '기본 기간'에서 바꿀 수 있습니다.</p>
                     )}
                   </div>
                 ))}
@@ -700,7 +734,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             ))}
           </div>
         )}
-        {error && <p className="font-medium text-risk-text">{error}</p>}
+        {error && <p role="alert" className="font-medium text-risk-text">{error}</p>}
         {seriesDeleteOpen && (
           <div className="flex flex-col gap-2 rounded-ctl border border-risk/40 bg-risk-soft/40 p-3">
             <p className="m-0 font-semibold">반복 일정 삭제</p>
@@ -725,7 +759,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             </div>
           </div>
         )}
-        <div className="flex items-center justify-between border-t border-line pt-3">
+        <div className="sticky bottom-0 -mx-5 -mb-4 flex items-center justify-between border-t border-line bg-surface px-5 py-3">
           <div className="flex gap-2">
             {editing && (
               <button className="btn btn-danger" onClick={remove}>삭제</button>
@@ -739,7 +773,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             <button className="btn btn-primary" onClick={save} title="Ctrl+Enter">저장</button>
           </div>
         </div>
-        <p className="text-right text-[11px] text-ink-faint">Ctrl/⌘+Enter 저장 · Esc 닫기</p>
+        <p className="-mb-1 text-right text-[11px] text-ink-faint">Ctrl/⌘+Enter 저장 · Esc 닫기</p>
       </div>
     </Modal>
   )

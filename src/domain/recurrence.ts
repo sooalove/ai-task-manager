@@ -1,6 +1,6 @@
 import {
   addDays, addMonths, addQuarters, addYears, differenceInCalendarDays, format, getQuarter,
-  lastDayOfMonth, startOfMonth, startOfQuarter, startOfYear,
+  lastDayOfMonth, startOfMonth, startOfQuarter, startOfWeek, startOfYear,
 } from 'date-fns'
 import type { CycleType, RecurrenceRule, Task, TaskTemplate, TemplateChecklistItem } from '../types'
 import { isWorkingDay, toDate, toISO, workingDaysInRange, type WorkCalendar } from './dates'
@@ -240,4 +240,24 @@ export function seriesEndNote(rule?: RecurrenceRule): string {
     case 'UNTIL': return `${rule.end.date}까지 반복의 마지막 회차입니다.`
     case 'NONE': return `선생성된 ${NO_END_HORIZON_MONTHS}개월치의 마지막 회차입니다.`
   }
+}
+
+// 주기 키(2026-W50, 2026-12, 2026-Q4 …)를 사람이 읽는 기간 표기로
+export function periodKeyLabel(key: string): string {
+  const week = key.match(/^(\d{4})-W(\d{2})$/)
+  if (week) {
+    const monday = addDays(startOfWeek(new Date(Number(week[1]), 0, 4), { weekStartsOn: 1 }), (Number(week[2]) - 1) * 7)
+    return `${format(monday, 'MM-dd')} ~ ${format(addDays(monday, 4), 'MM-dd')} 주`
+  }
+  const month = key.match(/^(\d{4})-(\d{2})$/)
+  if (month) return `${month[1]}년 ${Number(month[2])}월`
+  const quarter = key.match(/^(\d{4})-Q(\d)$/)
+  if (quarter) return `${quarter[1]}년 ${quarter[2]}분기`
+  const half = key.match(/^(\d{4})-H(\d)$/)
+  if (half) return `${half[1]}년 ${half[2] === '1' ? '상' : '하'}반기`
+  if (/^\d{4}$/.test(key)) return `${key}년`
+  if (/^\d{4}-\d{2}-\d{2}$/.test(key)) return key
+  const ongoing = key.match(/^ONGOING-(\d{4}-\d{2}-\d{2})$/)
+  if (ongoing) return ongoing[1]
+  return key
 }

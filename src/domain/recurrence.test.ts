@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Task, TaskTemplate } from '../types'
 import type { WorkCalendar } from './dates'
-import { instantiateTemplate, isSeriesLast, MAX_OCCURRENCES, nextPeriod, refineTemplate, seriesEndNote, seriesOccurrences } from './recurrence'
+import { instantiateTemplate, isSeriesLast, MAX_OCCURRENCES, nextPeriod, periodKeyLabel, refineTemplate, seriesEndNote, seriesOccurrences } from './recurrence'
 
 const CAL: WorkCalendar = { workingWeekdays: [1, 2, 3, 4, 5], holidays: [] }
 
@@ -188,5 +188,19 @@ describe('isSeriesLast / seriesEndNote', () => {
     expect(seriesEndNote({ interval: 1, end: { type: 'COUNT', count: 5 } })).toContain('5회')
     expect(seriesEndNote({ interval: 1, end: { type: 'UNTIL', date: '2027-03-04' } })).toContain('2027-03-04')
     expect(seriesEndNote({ interval: 1, end: { type: 'NONE' } })).toContain('개월치')
+  })
+})
+
+describe('periodKeyLabel — 내부 주기 키를 사람이 읽는 표기로', () => {
+  it('주/월/분기/반기/년 키를 각각 변환한다', () => {
+    expect(periodKeyLabel('2026-W50')).toBe('12-07 ~ 12-11 주')
+    expect(periodKeyLabel('2026-12')).toBe('2026년 12월')
+    expect(periodKeyLabel('2026-Q4')).toBe('2026년 4분기')
+    expect(periodKeyLabel('2026-H2')).toBe('2026년 하반기')
+    expect(periodKeyLabel('2026')).toBe('2026년')
+    expect(periodKeyLabel('ONGOING-2026-12-09')).toBe('2026-12-09')
+  })
+  it('알 수 없는 형식은 그대로 둔다', () => {
+    expect(periodKeyLabel('뭔가-다른값')).toBe('뭔가-다른값')
   })
 })

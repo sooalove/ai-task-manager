@@ -9,8 +9,8 @@ import { barColStyle } from './TimelineGrid'
 /* 상태별 외형: 연한 바탕 + 왼쪽 상태 모서리 + 진행률만큼 차오르는 속 채움 */
 const LOOK = {
   done: {
-    frame: 'border-line border-l-line bg-surface',
-    fill: 'bg-ink/15',
+    frame: 'border-line border-l-ink/30 bg-ink/6',
+    fill: 'bg-ink/12',
     text: 'text-ink-faint line-through decoration-ink-faint/60',
   },
   risk: {
@@ -69,6 +69,9 @@ export function TaskBar({ view, days, todayISO, settings, onClick, fill }: {
       } ${look.frame}`}
       title={`${view.task.title} — ${fmtH(view.estimatedHours)} · ${view.progress}%`}
     >
+      {state === 'done' && (
+        <span aria-hidden className={`absolute inset-0 -z-10 rounded-[2px] ${look.fill}`} />
+      )}
       {state !== 'done' && progress > 0 && (
         <span aria-hidden
           className={`absolute inset-y-0 left-0 -z-10 overflow-hidden rounded-l-[2px] ${look.fill}`}

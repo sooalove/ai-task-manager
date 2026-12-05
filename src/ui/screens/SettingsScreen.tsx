@@ -4,6 +4,17 @@ import { CYCLE_TYPES } from '../../types'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { CYCLE_LABEL } from '../format'
 
+type Note = { text: string; tone: 'ok' | 'error' } | null
+
+function Notice({ note }: { note: Note }) {
+  if (!note) return null
+  return (
+    <p role="status" className={`text-xs font-medium ${note.tone === 'error' ? 'text-risk-text' : 'text-load-ok-text'}`}>
+      {note.tone === 'error' ? '⚠ ' : '✓ '}{note.text}
+    </p>
+  )
+}
+
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="ui-card flex flex-col gap-3 p-4">
@@ -16,15 +27,24 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function NumberField({ label, value, step, min, onCommit }: {
   label: string; value: number; step: number; min: number; onCommit: (v: number) => void
 }) {
+  const [saved, setSaved] = useState(false)
   return (
     <label className="flex items-center justify-between gap-2 text-sm">
-      {label}
+      <span className="flex items-center gap-1.5">
+        {label}
+        {/* 숫자 필드는 포커스를 벗어날 때 저장된다 — 저장됐음을 눈으로 확인시켜 준다 */}
+        {saved && <span role="status" className="text-[11px] font-medium text-load-ok-text">✓ 저장됨</span>}
+      </span>
       <input
         type="number" step={step} min={min} defaultValue={value} key={value}
         className="field w-24 text-right"
+        onFocus={() => setSaved(false)}
         onBlur={(e) => {
           const v = Number(e.target.value)
-          if (!Number.isNaN(v) && v !== value) onCommit(v)
+          if (!Number.isNaN(v) && v !== value) {
+            onCommit(v)
+            setSaved(true)
+          }
         }}
       />
     </label>
@@ -43,7 +63,9 @@ export function SettingsScreen() {
   const [newMemberRole, setNewMemberRole] = useState<'LEADER' | 'MEMBER'>('MEMBER')
   const [newHoliday, setNewHoliday] = useState('')
   const [importText, setImportText] = useState('')
-  const [notice, setNotice] = useState<string | null>(null)
+  const [partNote, setPartNote] = useState<Note>(null)
+  const [pwNote, setPwNote] = useState<Note>(null)
+  const [backupNote, setBackupNote] = useState<Note>(null)
 
   const me = store.data.members.find((m) => m.id === store.data.loggedInMemberId)
 
@@ -81,9 +103,9 @@ export function SettingsScreen() {
                 store.addPart(newPartName.trim(), newLeaderName.trim())
                 setNewPartName('')
                 setNewLeaderName('')
-                setNotice('파트를 만들었습니다. 로그아웃 후 새 파트장으로 로그인할 수 있습니다.')
+                setPartNote({ text: '파트를 만들었습니다. 로그아웃 후 새 파트장으로 로그인할 수 있습니다.', tone: 'ok' })
               } else {
-                setNotice('새 파트 이름과 파트장 이름을 모두 입력하세요.')
+                setPartNote({ text: '새 파트 이름과 파트장 이름을 모두 입력하세요.', tone: 'error' })
               }
             }}>
             파트 추가
@@ -123,6 +145,7 @@ export function SettingsScreen() {
             추가
           </button>
         </div>
+        <Notice note={partNote} />
       </Section>
 
       <Section title="내 비밀번호">
@@ -138,20 +161,20 @@ export function SettingsScreen() {
         <div className="flex gap-2">
           <button className="btn btn-ghost"
             onClick={() => {
-              if (!me || !myPassword.trim()) { setNotice('비밀번호를 입력하세요.'); return }
+              if (!me || !myPassword.trim()) { setPwNote({ text: '비밀번호를 입력하세요.', tone: 'error' }); return }
               void store.setPassword(me.id, myPassword).then(() => {
                 setMyPassword('')
-                setNotice('비밀번호를 설정했습니다.')
+                setPwNote({ text: '비밀번호를 설정했습니다.', tone: 'ok' })
               })
             }}>비밀번호 설정</button>
           {me?.passwordHash && (
             <button className="btn btn-danger"
-              onClick={() => { void store.setPassword(me.id, null).then(() => setNotice('비밀번호를 제거했습니다.')) }}>
+              onClick={() => { void store.setPassword(me.id, null).then(() => setPwNote({ text: '비밀번호를 제거했습니다.', tone: 'ok' })) }}>
               비밀번호 제거
             </button>
           )}
         </div>
-        {notice && <p className="text-xs font-medium text-doing-text">{notice}</p>}
+        <Notice note={pwNote} />
       </Section>
 
       <Section title="근무 기준">
@@ -239,8 +262,8 @@ export function SettingsScreen() {
         <button className="btn btn-ghost self-start"
           onClick={() => {
             navigator.clipboard.writeText(store.exportData())
-              .then(() => setNotice('내보내기 JSON을 클립보드에 복사했습니다.'))
-              .catch(() => setNotice('클립보드 복사에 실패했습니다. 아래 입력란을 활용하세요.'))
+              .then(() => setBackupNote({ text: '내보내기 JSON을 클립보드에 복사했습니다.', tone: 'ok' }))
+              .catch(() => setBackupNote({ text: '클립보드 복사에 실패했습니다. 아래 입력란을 활용하세요.', tone: 'error' }))
           }}>JSON 내보내기 (클립보드 복사)</button>
         <textarea className="field text-xs" rows={3}
           placeholder="백업 JSON을 붙여넣고 [가져오기]"
@@ -249,18 +272,18 @@ export function SettingsScreen() {
           <button className="btn btn-ghost"
             onClick={() => {
               const r = store.importData(importText)
-              setNotice(r.ok ? '가져오기 완료.' : r.error)
+              setBackupNote(r.ok ? { text: '가져오기 완료.', tone: 'ok' } : { text: r.error, tone: 'error' })
               if (r.ok) setImportText('')
             }}>가져오기</button>
           <button className="btn btn-danger"
             onClick={() => {
               if (window.confirm('모든 데이터를 지우고 데모 데이터로 초기화할까요?')) {
                 store.resetData()
-                setNotice('데모 데이터로 초기화했습니다.')
+                setBackupNote({ text: '데모 데이터로 초기화했습니다.', tone: 'ok' })
               }
             }}>데모 데이터로 초기화</button>
         </div>
-        {notice && <p className="text-xs font-medium text-doing-text">{notice}</p>}
+        <Notice note={backupNote} />
       </Section>
     </div>
   )

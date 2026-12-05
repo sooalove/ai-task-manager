@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from '../../data/seed'
 import { useAppStore } from '../../store/useAppStore'
 import { SettingsScreen } from './SettingsScreen'
+import { resetSessionView } from '../usePeriod'
 
 function loginAs(name: string) {
   const d = useAppStore.getState().data
@@ -126,5 +127,35 @@ describe('SettingsScreen TASK 속성', () => {
     d = useAppStore.getState().data
     expect(d.settings.find((x) => x.partId === d.currentPartId)!.customFields).toHaveLength(0)
     expect(d.tasks.find((t) => t.id === task.id)!.customFields ?? {}).toEqual({})
+  })
+})
+
+describe('설정 알림은 동작한 섹션에만 표시된다 (H3)', () => {
+  beforeEach(() => {
+    resetSessionView()
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+    loginAs('김파트장')
+  })
+  afterEach(() => cleanup())
+
+  it('파트 추가 오류는 파트 섹션에만, 오류 톤으로 표시된다', () => {
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByText('파트 추가'))
+    const note = screen.getByText(/새 파트 이름과 파트장 이름을 모두 입력하세요/)
+    expect(note).toBeInTheDocument()
+    expect(note.className).toContain('text-risk-text') // 오류는 위험 색
+    // 파트 섹션(파트 이름 입력칸)과 같은 카드 안에 있어야 한다
+    const partSection = screen.getByDisplayValue('데이터파트').closest('section')
+    expect(partSection).toContainElement(note)
+  })
+
+  it('비밀번호 성공 메시지는 비밀번호 섹션에만 표시된다', async () => {
+    render(<SettingsScreen />)
+    fireEvent.change(screen.getByLabelText(/새 비밀번호/), { target: { value: '1234' } })
+    fireEvent.click(screen.getByText('비밀번호 설정'))
+    const note = await screen.findByText(/비밀번호를 설정했습니다/)
+    const pwSection = screen.getByText('내 비밀번호').closest('section')
+    expect(pwSection).toContainElement(note)
+    expect(note.className).toContain('text-load-ok-text') // 성공 톤
   })
 })
