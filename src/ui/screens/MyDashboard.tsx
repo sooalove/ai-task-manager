@@ -171,10 +171,17 @@ export function MyDashboard() {
             {inWeek.length === 0 && <p className="py-8 text-center text-sm text-ink-faint">이번 주 배정된 TASK가 없습니다.</p>}
             {inWeek.map((v) => (
               <div key={v.task.id}>
-                <TaskBar
-                  view={v} days={wk.workWeek} todayISO={today} settings={settings}
-                  onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
-                />
+                <div
+                  data-testid={`bar-drag-${v.task.id}`}
+                  draggable
+                  onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.task.id); setDragging(true) }}
+                  onDragEnd={() => { setDragging(false); setDropHover(null) }}
+                >
+                  <TaskBar
+                    view={v} days={wk.workWeek} todayISO={today} settings={settings}
+                    onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
+                  />
+                </div>
                 {expanded === v.task.id && (
                   <div className="animate-fade-in mb-2 flex flex-col gap-2.5 rounded-ctl border border-line bg-sunken p-3 text-sm">
                     <div className="flex items-center gap-2.5">

@@ -353,3 +353,26 @@ describe('공동 담당 분할 저장', () => {
     expect(children.map((c) => c.estimatedHours)).toEqual([1.5, 1.5])
   })
 })
+
+describe('구간 나누기 UI', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  it('구간 수를 고르고 나누면 하위 구간이 생기고 모달이 상위 뷰로 바뀐다', () => {
+    loginAs('박대리')
+    const r = useAppStore.getState().createTask({
+      title: '장기 작업', cycleType: 'SINGLE',
+      startDate: '2026-12-07', endDate: '2026-12-18',
+      estimatedHours: 6, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    render(<TaskModal state={{ mode: 'edit', taskId: r.id }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText(/구간 수/), { target: { value: '3' } })
+    fireEvent.click(screen.getByText('구간 나누기'))
+    const children = useAppStore.getState().data.tasks.filter((t) => t.parentTaskId === r.id)
+    expect(children).toHaveLength(3)
+    expect(screen.getByText('하위 TASK (3)')).toBeInTheDocument()
+  })
+})

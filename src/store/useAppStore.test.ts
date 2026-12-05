@@ -330,3 +330,60 @@ describe('멀티 담당 분할 생성', () => {
     expect(r.ok).toBe(false)
   })
 })
+
+describe('구간 나누기 (splitTask)', () => {
+  it('단일 TASK를 N개 하위 구간으로 나눈다 (기간·공수 분할, 담당 유지)', () => {
+    const { store } = freshStore()
+    const park = store.getState().data.members.find((m) => m.name === '박대리')!
+    const r = store.getState().createTask(mkInput({
+      title: '보고서 작성', assigneeId: park.id,
+      startDate: '2026-12-07', endDate: '2026-12-18', // 영업일 10일
+      estimatedHours: 6, progress: 40,
+    }))
+    if (!r.ok) throw new Error(r.error)
+    const sr = store.getState().splitTask(r.id, 3)
+    expect(sr).toMatchObject({ ok: true })
+    const d = store.getState().data
+    const children = d.tasks.filter((t) => t.parentTaskId === r.id)
+    expect(children).toHaveLength(3)
+    expect(children.map((c) => c.title)).toEqual(['보고서 작성 (1차)', '보고서 작성 (2차)', '보고서 작성 (3차)'])
+    expect(children.map((c) => c.estimatedHours)).toEqual([2, 2, 2])
+    expect(children[0]).toMatchObject({ startDate: '2026-12-07', endDate: '2026-12-10', assigneeId: park.id })
+    expect(children[2]).toMatchObject({ startDate: '2026-12-16', endDate: '2026-12-18' })
+    // 수동 진행률은 1차 구간이 승계
+    expect(children[0].progress).toBe(40)
+    expect(children[1].progress).toBe(0)
+    // 롤업: 상위 기간/공수가 하위에서 파생
+    const view = buildTaskViews(d.tasks).find((v) => v.task.id === r.id)!
+    expect(view.isParent).toBe(true)
+    expect(view.estimatedHours).toBe(6)
+  })
+
+  it('체크리스트는 마지막 구간으로 이동한다', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTask(mkInput({
+      startDate: '2026-12-07', endDate: '2026-12-11', estimatedHours: 2,
+      checklist: [{ id: 'c1', text: '검토', done: true }],
+    }))
+    if (!r.ok) throw new Error(r.error)
+    store.getState().splitTask(r.id, 2)
+    const d = store.getState().data
+    const parent = d.tasks.find((t) => t.id === r.id)!
+    const children = d.tasks.filter((t) => t.parentTaskId === r.id)
+    expect(parent.checklist).toEqual([])
+    expect(children[0].checklist).toEqual([])
+    expect(children[1].checklist.map((c) => ({ text: c.text, done: c.done }))).toEqual([{ text: '검토', done: true }])
+  })
+
+  it('하위가 이미 있거나 영업일·공수가 부족하면 거부', () => {
+    const { store } = freshStore()
+    const deploy = store.getState().data.tasks.find((t) => t.title === 'CRM 시스템 배포')!
+    expect(store.getState().splitTask(deploy.id, 2).ok).toBe(false) // 이미 하위 있음
+    const r = store.getState().createTask(mkInput({ startDate: '2026-12-07', endDate: '2026-12-08', estimatedHours: 2 }))
+    if (!r.ok) throw new Error(r.error)
+    expect(store.getState().splitTask(r.id, 3).ok).toBe(false) // 영업일 2 < 3
+    const r2 = store.getState().createTask(mkInput({ startDate: '2026-12-07', endDate: '2026-12-11', estimatedHours: 0.5 }))
+    if (!r2.ok) throw new Error(r2.error)
+    expect(store.getState().splitTask(r2.id, 2).ok).toBe(false) // 공수 0.5 < 2×0.5
+  })
+})

@@ -58,6 +58,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   const [checklist, setChecklist] = useState<ChecklistItem[]>(editing?.checklist ?? prefill?.checklist ?? [])
   const [newItem, setNewItem] = useState('')
   const [showCo, setShowCo] = useState(false)
+  const [splitN, setSplitN] = useState(2)
   const [coAssignees, setCoAssignees] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
 
@@ -333,6 +334,26 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
               </div>
             </div>
           </>
+        )}
+        {editing && !editing.parentTaskId && !isParent && (
+          <div className="flex flex-wrap items-center gap-2 rounded-ctl border border-line bg-sunken p-2.5 text-xs">
+            <span className="font-semibold">구간으로 나누기</span>
+            <label className="flex items-center gap-1.5">
+              구간 수
+              <select className="field px-1.5 py-0.5" value={splitN}
+                onChange={(e) => setSplitN(Number(e.target.value))}>
+                {[2, 3, 4, 5].map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="btn btn-ghost px-2 py-0.5"
+              onClick={() => {
+                const r = store.splitTask(editing.id, splitN)
+                if (!r.ok) setError(r.error)
+              }}>구간 나누기</button>
+            <span className="text-ink-faint">기간·공수를 영업일 기준으로 나눠 하위 구간을 만듭니다. 체크리스트는 마지막 구간으로 이동합니다.</span>
+          </div>
         )}
         {editing && !editing.parentTaskId && (
           <div className="flex flex-col gap-2 rounded-ctl border border-line p-3">

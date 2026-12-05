@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { divideHours, effortOutlook } from './effort'
+import { divideHours, effortOutlook, splitPeriod } from './effort'
 
 const S = {
   standardDailyHours: 8,
@@ -54,5 +54,29 @@ describe('divideHours (멀티 담당 공수 균등 분할)', () => {
   })
   it('1h를 2명이: 각 0.5', () => {
     expect(divideHours(1, 2, 0.5)).toEqual([0.5, 0.5])
+  })
+})
+
+describe('splitPeriod (기간을 영업일 기준 N개 구간으로)', () => {
+  const CAL = { workingWeekdays: [1, 2, 3, 4, 5], holidays: [] as string[] }
+
+  it('영업일 10일을 3구간으로: 4/3/3일, 경계가 영업일', () => {
+    // 2026-12-07(월)~2026-12-18(금): 영업일 10일
+    expect(splitPeriod('2026-12-07', '2026-12-18', 3, CAL)).toEqual([
+      { start: '2026-12-07', end: '2026-12-10' },
+      { start: '2026-12-11', end: '2026-12-15' },
+      { start: '2026-12-16', end: '2026-12-18' },
+    ])
+  })
+
+  it('영업일 수가 구간 수보다 적으면 null', () => {
+    expect(splitPeriod('2026-12-07', '2026-12-08', 3, CAL)).toBeNull()
+  })
+
+  it('딱 맞으면 하루짜리 구간들', () => {
+    expect(splitPeriod('2026-12-07', '2026-12-08', 2, CAL)).toEqual([
+      { start: '2026-12-07', end: '2026-12-07' },
+      { start: '2026-12-08', end: '2026-12-08' },
+    ])
   })
 })

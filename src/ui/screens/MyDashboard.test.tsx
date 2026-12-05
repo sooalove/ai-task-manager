@@ -208,3 +208,37 @@ describe('완료 제외 · 드래그 배치', () => {
     expect(t.endDate).toBe('2026-12-11') // 기간(1일 차) 유지
   })
 })
+
+describe('타임라인 바 드래그 이동', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('내 TASK 바를 다른 요일로 드롭하면 기간을 유지한 채 이동한다', () => {
+    const d = useAppStore.getState().data
+    const me = d.members.find((x) => x.name === '박대리')!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: me.id, currentMemberId: me.id, currentPartId: me.partId },
+    })
+    const r = useAppStore.getState().createTask({
+      title: '옮길 작업', cycleType: 'SINGLE', assigneeId: me.id,
+      startDate: '2026-12-07', endDate: '2026-12-08',
+      estimatedHours: 2, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    render(<MyDashboard />)
+    const dt = { setData: vi.fn(), getData: vi.fn(() => r.id), dropEffect: '' }
+    fireEvent.dragStart(screen.getByTestId(`bar-drag-${r.id}`), { dataTransfer: dt })
+    fireEvent.drop(screen.getByTestId('drop-2026-12-10'), { dataTransfer: dt })
+    const t = useAppStore.getState().data.tasks.find((x) => x.id === r.id)!
+    expect(t.startDate).toBe('2026-12-10')
+    expect(t.endDate).toBe('2026-12-11')
+    expect(t.assigneeId).toBe(me.id)
+  })
+})

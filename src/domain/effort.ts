@@ -1,5 +1,5 @@
 import type { TaskStatus } from '../types'
-import { countWorkingDays, type WorkCalendar } from './dates'
+import { countWorkingDays, workingDaysInRange, type WorkCalendar } from './dates'
 
 export interface EffortSettings extends WorkCalendar {
   standardDailyHours: number
@@ -48,4 +48,26 @@ export function divideHours(total: number, n: number, unit: number): number[] {
   const extra = totalUnits - baseUnits * n
   return Array.from({ length: n }, (_, i) =>
     Math.round((baseUnits + (i < extra ? 1 : 0)) * unit * 10) / 10)
+}
+
+// 기간을 영업일 기준으로 n개의 연속 구간으로 분할 (앞 구간부터 하루씩 더 가져감).
+// 영업일 수 < n 이면 null.
+export function splitPeriod(
+  startISO: string,
+  endISO: string,
+  n: number,
+  cal: WorkCalendar,
+): { start: string; end: string }[] | null {
+  const days = workingDaysInRange(startISO, endISO, cal)
+  if (days.length < n) return null
+  const base = Math.floor(days.length / n)
+  const extra = days.length - base * n
+  const out: { start: string; end: string }[] = []
+  let idx = 0
+  for (let i = 0; i < n; i++) {
+    const size = base + (i < extra ? 1 : 0)
+    out.push({ start: days[idx], end: days[idx + size - 1] })
+    idx += size
+  }
+  return out
 }

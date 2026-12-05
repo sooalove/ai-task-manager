@@ -7,7 +7,7 @@ import { hashPassword } from '../data/auth'
 import { makeSeed } from '../data/seed'
 import { leafProgress } from '../domain/progress'
 import { instantiateTemplate, nextPeriod, refineTemplate, type Period } from '../domain/recurrence'
-import { divideHours } from '../domain/effort'
+import { divideHours, splitPeriod } from '../domain/effort'
 import type {
   CapacityLabel, ChecklistItem, CycleType, ID, Member,
   PartSettings, Task, TaskStatus, TaskTemplate,
@@ -80,6 +80,7 @@ export interface AppStore {
   updateSettings(patch: Partial<PartSettings>): void
   createTask(input: TaskInput): CreateResult
   createTaskForAssignees(input: TaskInput, assigneeIds: ID[]): CreateResult
+  splitTask(taskId: ID, n: number): ActionResult
   updateTask(id: ID, patch: Partial<TaskInput>): ActionResult
   deleteTask(id: ID): void
   toggleChecklistItem(taskId: ID, itemId: ID): void
@@ -275,6 +276,54 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
           if (!childResult.ok) return childResult
         }
         return parentResult
+      },
+
+      // 구간 나누기: 단일 TASK를 N개의 연속 하위 구간으로 분할 (기간·공수 분할, 담당 유지,
+      // 체크리스트는 마지막 구간으로, 수동 진행률은 1차 구간이 승계)
+      splitTask(taskId, n) {
+        const d = get().data
+        const t = d.tasks.find((x) => x.id === taskId)
+        if (!t) return { ok: false, error: 'TASK를 찾을 수 없습니다.' }
+        if (t.parentTaskId) return { ok: false, error: '하위 TASK는 구간으로 나눌 수 없습니다.' }
+        if (d.tasks.some((x) => x.parentTaskId === taskId)) {
+          return { ok: false, error: '이미 하위 TASK가 있습니다.' }
+        }
+        const settings = settingsOf(t.partId)
+        const periods = splitPeriod(t.startDate, t.endDate, n, settings)
+        if (!periods) return { ok: false, error: '기간의 영업일 수가 구간 수보다 적습니다.' }
+        if (t.estimatedHours < n * settings.hourUnit) {
+          return { ok: false, error: `공수가 부족합니다. 최소 ${n * settings.hourUnit}h 이상이어야 나눌 수 있습니다.` }
+        }
+        const shares = divideHours(t.estimatedHours, n, settings.hourUnit)
+        const manualProgress = t.checklist.length > 0 ? 0 : t.progress
+        const children: Task[] = periods.map((p, i) => ({
+          id: newId(),
+          partId: t.partId,
+          parentTaskId: t.id,
+          templateId: t.templateId,
+          cycleType: t.cycleType,
+          title: `${t.title} (${i + 1}차)`,
+          description: t.description,
+          prerequisites: t.prerequisites,
+          assigneeId: t.assigneeId,
+          startDate: p.start,
+          endDate: p.end,
+          status: i === 0 && t.status !== 'TODO' ? t.status : 'TODO',
+          estimatedHours: shares[i],
+          progress: i === 0 ? manualProgress : 0,
+          checklist: i === n - 1 ? t.checklist : [],
+          createdAt: nowISO(),
+          updatedAt: nowISO(),
+        }))
+        commit({
+          ...d,
+          tasks: [
+            ...d.tasks.map((x) =>
+              x.id === taskId ? { ...x, checklist: [], updatedAt: nowISO() } : x),
+            ...children,
+          ],
+        })
+        return { ok: true }
       },
 
       updateTask(id, patch) {
