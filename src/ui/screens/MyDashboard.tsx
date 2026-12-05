@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { ID } from '../../types'
 import { buildTaskViews, flattenViews, type TaskView } from '../../domain/progress'
 import { isAtRisk } from '../../domain/risk'
+import { effortOutlook } from '../../domain/effort'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { ProgressBar } from '../components/ProgressBar'
 import { TaskBar } from '../components/TaskBar'
@@ -60,8 +61,17 @@ export function MyDashboard() {
     ? members.find((m) => m.id === savedView.task.assigneeId)?.name ?? '알 수 없음'
     : '미배정'
 
+  // 등록·조절 시 참고용: 파트 전체의 미배정 / 지연 위험 TASK
+  const allLeaves = flattenViews(views).filter((v) => !v.isParent)
+  const unassigned = allLeaves.filter((v) => !v.task.assigneeId && v.status !== 'DONE')
+  const riskyAll = allLeaves.filter((v) =>
+    v.status !== 'DONE' &&
+    (isAtRisk(v, today, settings) || effortOutlook(v, today, settings).severity !== 'OK'))
+  const memberName = (id?: string) => members.find((m) => m.id === id)?.name ?? '미배정'
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+    <div className="flex min-w-0 flex-col gap-4">
       {savedHidden && savedView && (
         <div className="animate-pop-in flex flex-wrap items-center gap-2 rounded-ctl border border-notice-line bg-notice-bg px-3.5 py-2.5 text-sm text-notice-text">
           <span>✓ 저장됨: <b>{savedView.task.title}</b> —</span>
@@ -170,6 +180,49 @@ export function MyDashboard() {
           </div>
         </div>
       </div>
+    </div>
+      <aside className="flex min-w-0 flex-col gap-4">
+        <div className="ui-card p-4">
+          <h3 className="pb-2 text-sm font-bold">미배정 TASK <span className="font-medium text-ink-faint">({unassigned.length})</span></h3>
+          {unassigned.length === 0 && <p className="text-xs text-ink-faint">없음 — 모두 배정되어 있습니다.</p>}
+          <div className="flex flex-col gap-2">
+            {unassigned.map((v) => (
+              <div key={v.task.id} className="flex items-center gap-2 text-sm">
+                <button className="min-w-0 flex-1 truncate text-left font-medium underline-offset-2 hover:underline"
+                  onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>{v.task.title}</button>
+                <span className="shrink-0 text-[11px] text-ink-faint">
+                  {v.startDate.slice(5)}~{v.endDate.slice(5)} · {fmtH(v.estimatedHours)}
+                </span>
+                <button className="btn btn-ghost shrink-0 px-2 py-0.5 text-xs"
+                  onClick={() => store.updateTask(v.task.id, { assigneeId: me })}>나에게 배정</button>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="ui-card p-4">
+          <h3 className="pb-2 text-sm font-bold">지연 위험 <span className="font-medium text-ink-faint">({riskyAll.length})</span></h3>
+          {riskyAll.length === 0 && <p className="text-xs text-ink-faint">없음 — 모든 TASK가 일정 안에 있습니다.</p>}
+          <div className="flex flex-col gap-2">
+            {riskyAll.map((v) => {
+              const o = effortOutlook(v, today, settings)
+              const label =
+                o.severity === 'IMPOSSIBLE' ? '기한 내 불가'
+                : o.severity === 'WARN' ? `일 ${fmtH(o.requiredPerDay)} 필요`
+                : '마감 임박'
+              return (
+                <div key={v.task.id} className="flex items-center gap-2 text-sm">
+                  <button className="min-w-0 flex-1 truncate text-left font-medium underline-offset-2 hover:underline"
+                    onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>{v.task.title}</button>
+                  <span className="shrink-0 text-[11px] text-ink-faint">{memberName(v.task.assigneeId)}</span>
+                  <span className={`shrink-0 text-[11px] font-semibold ${o.severity === 'IMPOSSIBLE' ? 'text-risk-text' : o.severity === 'WARN' ? 'text-load-over' : 'text-risk-text'}`}>
+                    {label}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </aside>
       {modal && <TaskModal state={modal} onClose={() => setModal(null)} onSwitch={setModal} onSaved={setSavedId} />}
       {completing && <CompleteDialog taskId={completing} onClose={() => setCompleting(null)} />}
     </div>

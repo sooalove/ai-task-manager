@@ -7,6 +7,7 @@ import { hashPassword } from '../data/auth'
 import { makeSeed } from '../data/seed'
 import { leafProgress } from '../domain/progress'
 import { instantiateTemplate, nextPeriod, refineTemplate, type Period } from '../domain/recurrence'
+import { divideHours } from '../domain/effort'
 import type {
   CapacityLabel, ChecklistItem, CycleType, ID, Member,
   PartSettings, Task, TaskStatus, TaskTemplate,
@@ -78,6 +79,7 @@ export interface AppStore {
   removeMember(id: ID): void
   updateSettings(patch: Partial<PartSettings>): void
   createTask(input: TaskInput): CreateResult
+  createTaskForAssignees(input: TaskInput, assigneeIds: ID[]): CreateResult
   updateTask(id: ID, patch: Partial<TaskInput>): ActionResult
   deleteTask(id: ID): void
   toggleChecklistItem(taskId: ID, itemId: ID): void
@@ -242,6 +244,37 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         }
         commit({ ...d, tasks: [...d.tasks, task] })
         return { ok: true, id }
+      },
+
+      // 멀티 담당: 2명 이상이면 상위 TASK + 담당자별 하위로 분할 (공수 균등, 합 보존)
+      createTaskForAssignees(input, assigneeIds) {
+        const ids = [...new Set(assigneeIds.filter(Boolean))]
+        if (ids.length <= 1) {
+          return get().createTask({ ...input, assigneeId: ids[0] })
+        }
+        const d = get().data
+        if (!d.currentPartId) return { ok: false, error: '파트를 먼저 선택하세요.' }
+        const unit = settingsOf(d.currentPartId).hourUnit
+        if (input.estimatedHours < ids.length * unit) {
+          return { ok: false, error: `공수가 부족합니다. 최소 ${ids.length * unit}h(인원수×${unit}h) 이상이어야 분할할 수 있습니다.` }
+        }
+        const parentResult = get().createTask({
+          ...input, assigneeId: undefined, checklist: [], parentTaskId: undefined,
+        })
+        if (!parentResult.ok) return parentResult
+        const shares = divideHours(input.estimatedHours, ids.length, unit)
+        for (let i = 0; i < ids.length; i++) {
+          const childResult = get().createTask({
+            ...input,
+            parentTaskId: parentResult.id,
+            assigneeId: ids[i],
+            estimatedHours: shares[i],
+            progress: 0,
+            checklist: input.checklist.map((c) => ({ ...c, id: newId(), done: false })),
+          })
+          if (!childResult.ok) return childResult
+        }
+        return parentResult
       },
 
       updateTask(id, patch) {

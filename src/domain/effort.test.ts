@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest'
+import { divideHours, effortOutlook } from './effort'
+
+const S = {
+  standardDailyHours: 8,
+  workingWeekdays: [1, 2, 3, 4, 5],
+  holidays: [] as string[],
+}
+const TODAY = '2026-12-09' // 수
+
+describe('effortOutlook (공수 대비 지연 예측)', () => {
+  const base = { startDate: '2026-12-07', status: 'IN_PROGRESS' as const }
+
+  it('여유: 남은 공수가 적으면 OK', () => {
+    const r = effortOutlook({ ...base, endDate: '2026-12-11', estimatedHours: 4, progress: 50 }, TODAY, S)
+    // 남은 2h ÷ 남은 영업일 3일(수·목·금) ≈ 0.7h/일
+    expect(r.remainingHours).toBe(2)
+    expect(r.workdaysLeft).toBe(3)
+    expect(r.severity).toBe('OK')
+  })
+
+  it('빠듯함: 필요 일평균이 표준의 절반을 넘으면 WARN', () => {
+    const r = effortOutlook({ ...base, endDate: '2026-12-10', estimatedHours: 10, progress: 0 }, TODAY, S)
+    // 남은 10h ÷ 2일 = 5h/일 > 4h
+    expect(r.requiredPerDay).toBe(5)
+    expect(r.severity).toBe('WARN')
+  })
+
+  it('기한 내 불가: 필요 일평균이 표준 근무시간을 초과', () => {
+    const r = effortOutlook({ ...base, endDate: '2026-12-10', estimatedHours: 40, progress: 50 }, TODAY, S)
+    // 남은 20h ÷ 2일 = 10h/일 > 8h
+    expect(r.severity).toBe('IMPOSSIBLE')
+  })
+
+  it('마감이 지났는데 공수가 남으면 불가', () => {
+    const r = effortOutlook({ ...base, endDate: '2026-12-08', estimatedHours: 4, progress: 50 }, TODAY, S)
+    expect(r.workdaysLeft).toBe(0)
+    expect(r.severity).toBe('IMPOSSIBLE')
+  })
+
+  it('DONE은 항상 OK, 남은 공수 0', () => {
+    const r = effortOutlook({ ...base, status: 'DONE', endDate: '2026-12-08', estimatedHours: 4, progress: 100 }, TODAY, S)
+    expect(r.remainingHours).toBe(0)
+    expect(r.severity).toBe('OK')
+  })
+})
+
+describe('divideHours (멀티 담당 공수 균등 분할)', () => {
+  it('10h를 3명이 0.5 단위로: 합이 보존되고 최대 한 단위 차이', () => {
+    expect(divideHours(10, 3, 0.5)).toEqual([3.5, 3.5, 3])
+  })
+  it('딱 나누어떨어지면 균등', () => {
+    expect(divideHours(3, 2, 0.5)).toEqual([1.5, 1.5])
+  })
+  it('1h를 2명이: 각 0.5', () => {
+    expect(divideHours(1, 2, 0.5)).toEqual([0.5, 0.5])
+  })
+})

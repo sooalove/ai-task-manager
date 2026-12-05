@@ -57,6 +57,8 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   const [progress, setProgress] = useState(editing?.progress ?? prefill?.progress ?? 0)
   const [checklist, setChecklist] = useState<ChecklistItem[]>(editing?.checklist ?? prefill?.checklist ?? [])
   const [newItem, setNewItem] = useState('')
+  const [showCo, setShowCo] = useState(false)
+  const [coAssignees, setCoAssignees] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
 
   const enabledCycles = CYCLE_TYPES.filter((c) => settings.enabledCycleTypes.includes(c))
@@ -112,7 +114,12 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       }
       onSaved?.(editing.id)
     } else {
-      const result = store.createTask({ ...(input as TaskInput), parentTaskId })
+      const coIds = !parentTaskId ? coAssignees.filter((id) => id !== assigneeId) : []
+      const result = coIds.length > 0
+        ? store.createTaskForAssignees(
+            { ...(input as TaskInput), parentTaskId: undefined },
+            [assigneeId, ...coIds].filter(Boolean))
+        : store.createTask({ ...(input as TaskInput), parentTaskId })
       if (!result.ok) {
         setError(result.error)
         return
@@ -218,6 +225,31 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             </select>
           </label>
         </div>
+        {!editing && !parentTaskId && members.length > 1 && (
+          <div className="flex flex-col gap-1.5 text-xs">
+            <button type="button" className="self-start font-medium text-accent underline-offset-2 hover:underline"
+              onClick={() => setShowCo((v) => !v)}>
+              공동 담당 추가 {showCo ? '▲' : '▼'}
+            </button>
+            {showCo && (
+              <div className="flex flex-wrap gap-x-3 gap-y-1.5 rounded-ctl border border-line bg-sunken p-2.5">
+                {members.filter((m) => m.id !== assigneeId).map((m) => (
+                  <label key={m.id} className="flex cursor-pointer items-center gap-1.5">
+                    <input type="checkbox" checked={coAssignees.includes(m.id)}
+                      onChange={() => setCoAssignees((prev) =>
+                        prev.includes(m.id) ? prev.filter((x) => x !== m.id) : [...prev, m.id])} />
+                    {m.name}
+                  </label>
+                ))}
+              </div>
+            )}
+            {coAssignees.length > 0 && (
+              <p className="text-ink-faint">
+                저장 시 담당자 {coAssignees.length + (assigneeId ? 1 : 0)}명에게 공수를 균등 분할한 하위 TASK로 나뉩니다.
+              </p>
+            )}
+          </div>
+        )}
         {isParent && view ? (
           <div className="rounded-ctl border border-line bg-sunken p-2.5 text-ink-soft">
             하위 TASK에서 자동 계산(롤업): {view.startDate} ~ {view.endDate} · 총 {fmtH(view.estimatedHours)} · 진행률 {view.progress}%

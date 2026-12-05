@@ -286,3 +286,47 @@ describe('로그인', () => {
     expect(d.members.find((m) => m.partId === id)).toMatchObject({ name: '신규장', role: 'LEADER' })
   })
 })
+
+describe('멀티 담당 분할 생성', () => {
+  it('2명 이상이면 상위 + 담당자별 하위로 분할 생성된다 (공수 균등)', () => {
+    const { store } = freshStore()
+    const d = store.getState().data
+    const park = d.members.find((m) => m.name === '박대리')!
+    const choi = d.members.find((m) => m.name === '최사원')!
+    const r = store.getState().createTaskForAssignees(
+      mkInput({ title: '공동 작업', estimatedHours: 3 }),
+      [park.id, choi.id],
+    )
+    if (!r.ok) throw new Error(r.error)
+    const after = store.getState().data.tasks
+    const parent = after.find((t) => t.id === r.id)!
+    const children = after.filter((t) => t.parentTaskId === r.id)
+    expect(parent.assigneeId).toBeUndefined()
+    expect(children).toHaveLength(2)
+    expect(children.map((c) => c.assigneeId).sort()).toEqual([park.id, choi.id].sort())
+    expect(children.map((c) => c.estimatedHours)).toEqual([1.5, 1.5])
+    expect(children.every((c) => c.title === '공동 작업')).toBe(true)
+    const view = buildTaskViews(after).find((v) => v.task.id === r.id)!
+    expect(view.estimatedHours).toBe(3)
+  })
+
+  it('1명이면 일반 단일 TASK로 생성된다', () => {
+    const { store } = freshStore()
+    const park = store.getState().data.members.find((m) => m.name === '박대리')!
+    const r = store.getState().createTaskForAssignees(mkInput({ title: '단독' }), [park.id])
+    if (!r.ok) throw new Error(r.error)
+    const t = store.getState().data.tasks.find((x) => x.id === r.id)!
+    expect(t.assigneeId).toBe(park.id)
+    expect(store.getState().data.tasks.some((x) => x.parentTaskId === r.id)).toBe(false)
+  })
+
+  it('공수가 인원수×단위보다 작으면 거부', () => {
+    const { store } = freshStore()
+    const ms = store.getState().data.members.filter((m) => m.partId === store.getState().data.currentPartId)
+    const r = store.getState().createTaskForAssignees(
+      mkInput({ estimatedHours: 1 }),
+      ms.slice(0, 3).map((m) => m.id),
+    )
+    expect(r.ok).toBe(false)
+  })
+})

@@ -63,7 +63,7 @@ export function SettingsScreen() {
   }
 
   return (
-    <div className="grid max-w-4xl grid-cols-1 items-start gap-4 md:grid-cols-2">
+    <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
       <Section title="파트 / 구성원">
         <label className="flex items-center justify-between gap-2 text-sm">
           파트 이름

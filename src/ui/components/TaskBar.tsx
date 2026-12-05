@@ -2,7 +2,8 @@ import type { PartSettings } from '../../types'
 import { isAtRisk } from '../../domain/risk'
 import type { TaskView } from '../../domain/progress'
 import { barSpan } from '../ganttUtils'
-import { CYCLE_LABEL, fmtH } from '../format'
+import { fmtH } from '../format'
+import { effortOutlook } from '../../domain/effort'
 
 /* 상태별 외형: 연한 바탕 + 왼쪽 상태 모서리 + 진행률만큼 차오르는 속 채움 */
 const LOOK = {
@@ -37,11 +38,17 @@ export function TaskBar({ view, days, todayISO, settings, onClick }: {
 }) {
   const span = barSpan(view, days)
   if (!span) return null
+  const outlook = effortOutlook(view, todayISO, settings)
   const state =
     view.status === 'DONE' ? 'done'
-    : isAtRisk(view, todayISO, settings) ? 'risk'
+    : isAtRisk(view, todayISO, settings) || outlook.severity === 'IMPOSSIBLE' ? 'risk'
     : view.status === 'IN_PROGRESS' ? 'doing'
     : 'todo'
+  const effortNote =
+    view.status === 'DONE' ? ''
+    : outlook.severity === 'IMPOSSIBLE' ? ' · ⏱ 기한 내 불가'
+    : outlook.severity === 'WARN' ? ` · ⏱ 일 ${fmtH(outlook.requiredPerDay)} 필요`
+    : ''
   const look = LOOK[state]
   const progress = Math.min(100, Math.max(0, view.progress))
   return (
@@ -57,7 +64,7 @@ export function TaskBar({ view, days, todayISO, settings, onClick }: {
           <span aria-hidden className={`absolute inset-y-0 left-0 -z-10 ${look.fill}`} style={{ width: `${progress}%` }} />
         )}
         <span className={`block truncate px-2 py-[5px] font-medium ${look.text}`}>
-          {CYCLE_LABEL[view.task.cycleType]} {view.task.title} ({fmtH(view.estimatedHours)} · {view.progress}%)
+          {view.task.title} ({fmtH(view.estimatedHours)} · {view.progress}%{effortNote})
         </span>
       </button>
     </div>

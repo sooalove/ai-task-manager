@@ -328,3 +328,28 @@ describe('onSaved 콜백', () => {
     expect(onSaved).toHaveBeenCalledWith(created.id)
   })
 })
+
+describe('공동 담당 분할 저장', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+  it('공동 담당을 체크하고 저장하면 상위+하위로 분할된다', () => {
+    loginAs('박대리')
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: '협업 작업' } })
+    fireEvent.change(screen.getByLabelText(/시작일/), { target: { value: '2026-12-07' } })
+    fireEvent.change(screen.getByLabelText(/마감일/), { target: { value: '2026-12-11' } })
+    fireEvent.change(screen.getByLabelText(/예상 공수/), { target: { value: '3' } })
+    fireEvent.click(screen.getByText(/공동 담당 추가/))
+    fireEvent.click(screen.getByRole('checkbox', { name: /최사원/ }))
+    fireEvent.click(screen.getByText('저장'))
+    const d = useAppStore.getState().data
+    const parent = d.tasks.find((t) => t.title === '협업 작업' && !t.parentTaskId)
+    expect(parent).toBeDefined()
+    const children = d.tasks.filter((t) => t.parentTaskId === parent!.id)
+    expect(children).toHaveLength(2)
+    expect(children.map((c) => c.estimatedHours)).toEqual([1.5, 1.5])
+  })
+})

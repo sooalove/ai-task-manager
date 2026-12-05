@@ -17,7 +17,7 @@ describe('화면 렌더 스모크', () => {
     expect(screen.getByText(/파트원 \(주간 가동률\)/)).toBeInTheDocument()
     expect(screen.getByText(/박대리/)).toBeInTheDocument()
     fireEvent.click(screen.getByText('📋 TASK별 진행현황'))
-    expect(screen.getByText('주기 전체')).toBeInTheDocument()
+    expect(screen.getByText('전체 상태')).toBeInTheDocument()
     expect(screen.getAllByText(/CRM 시스템 배포/).length).toBeGreaterThan(0)
   })
 

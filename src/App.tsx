@@ -71,7 +71,7 @@ export default function App() {
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-40 border-b border-line bg-surface/90 backdrop-blur">
-        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 lg:px-6">
+        <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 lg:px-6">
           <div className="flex items-center gap-2.5">
             <BrandMark size={26} />
             <h1 className="text-[15px] font-bold tracking-tight">파트 일정·리소스 관리</h1>
@@ -105,7 +105,7 @@ export default function App() {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-[1280px] px-4 py-5 lg:px-6">
+      <main className="w-full px-4 py-5 lg:px-6">
         {screen === 'my' && <MyDashboard />}
         {screen === 'part' && <PartOverview />}
         {screen === 'templates' && <TemplatesScreen />}

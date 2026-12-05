@@ -98,6 +98,57 @@ describe('저장 후 가시성 안내', () => {
     render(<MyDashboard />)
     createVia('보이는 작업')
     expect(screen.queryByText(/지금 보는 주에는 없습니다/)).toBeNull()
-    expect(screen.getByText(/보이는 작업/)).toBeInTheDocument()
+    expect(screen.getAllByText(/보이는 작업/).length).toBeGreaterThan(0)
+  })
+})
+
+describe('미배정·지연 위험 패널', () => {
+  function loginAs2(name: string) {
+    const d = useAppStore.getState().data
+    const m = d.members.find((x) => x.name === name)!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: m.id, currentMemberId: m.id, currentPartId: m.partId },
+    })
+    return m
+  }
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('미배정 TASK가 패널에 뜨고 나에게 배정할 수 있다', () => {
+    const me = loginAs2('박대리')
+    const r = useAppStore.getState().createTask({
+      title: '주인 없는 일', cycleType: 'SINGLE',
+      startDate: '2026-12-07', endDate: '2026-12-11',
+      estimatedHours: 2, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    render(<MyDashboard />)
+    expect(screen.getByText('미배정 TASK')).toBeInTheDocument()
+    expect(screen.getAllByText(/주인 없는 일/).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getAllByText('나에게 배정')[0])
+    const t = useAppStore.getState().data.tasks.find((x) => x.id === r.id)!
+    expect(t.assigneeId).toBe(me.id)
+  })
+
+  it('지연 위험 패널에 기한 내 불가 TASK가 표시된다', () => {
+    loginAs2('박대리')
+    const choi = useAppStore.getState().data.members.find((m) => m.name === '최사원')!
+    const r = useAppStore.getState().createTask({
+      title: '불가능 미션', cycleType: 'SINGLE', assigneeId: choi.id,
+      startDate: '2026-12-07', endDate: '2026-12-10',
+      estimatedHours: 40, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    render(<MyDashboard />)
+    expect(screen.getByText('지연 위험')).toBeInTheDocument()
+    expect(screen.getByText(/불가능 미션/)).toBeInTheDocument()
+    expect(screen.getAllByText(/기한 내 불가/).length).toBeGreaterThan(0)
   })
 })
