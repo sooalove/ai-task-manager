@@ -1,4 +1,7 @@
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { useState } from 'react'
+import { weekDatesOf } from '../domain/dates'
+import { todayISO } from './format'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from '../data/seed'
 import { useAppStore } from '../store/useAppStore'
@@ -137,5 +140,120 @@ describe('TaskModal', () => {
     fireEvent.click(saveButton)
 
     expect(useAppStore.getState().data.tasks.length).toBe(before + 1)
+  })
+})
+
+function Harness({ initial }: { initial: Parameters<typeof TaskModal>[0]['state'] }) {
+  const [state, setState] = useState<Parameters<typeof TaskModal>[0]['state'] | null>(initial)
+  if (!state) return <p>닫힘</p>
+  return <TaskModal state={state} onClose={() => setState(null)} onSwitch={setState} />
+}
+
+function loginAs(name: string) {
+  const d = useAppStore.getState().data
+  const m = d.members.find((x) => x.name === name)!
+  useAppStore.setState({
+    data: { ...d, loggedInMemberId: m.id, currentMemberId: m.id, currentPartId: m.partId },
+  })
+  return m
+}
+
+describe('TaskModal 편의성', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it('새 TASK의 담당자는 로그인한 나로 기본 설정된다', () => {
+    const me = loginAs('최사원')
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    expect(screen.getByLabelText(/담당자/)).toHaveValue(me.id)
+  })
+
+  it('하위 TASK의 담당자는 부모 담당자로 기본 설정된다', () => {
+    loginAs('최사원')
+    const parent = useAppStore.getState().data.tasks.find((t) => t.title === 'CRM 시스템 배포')!
+    render(<TaskModal state={{ mode: 'create', parentTaskId: parent.id }} onClose={() => {}} onSwitch={() => {}} />)
+    expect(screen.getByLabelText(/담당자/)).toHaveValue(parent.assigneeId)
+  })
+
+  it('시작일을 마감일보다 뒤로 바꾸면 마감일이 따라온다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText(/마감일/), { target: { value: '2026-12-10' } })
+    fireEvent.change(screen.getByLabelText(/시작일/), { target: { value: '2026-12-15' } })
+    expect(screen.getByLabelText(/마감일/)).toHaveValue('2026-12-15')
+  })
+
+  it('제목 입력에 자동 포커스된다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    expect(screen.getByLabelText(/^제목/)).toHaveFocus()
+  })
+
+  it('Esc로 닫고 Ctrl+Enter로 저장한다', () => {
+    loginAs('최사원')
+    const before = useAppStore.getState().data.tasks.length
+    render(<Harness initial={{ mode: 'create' }} />)
+    fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: '단축키 작업' } })
+    // 실행일이 주말이면 영업일 0일 confirm이 끼어들므로 평일로 고정
+    fireEvent.change(screen.getByLabelText(/시작일/), { target: { value: '2026-12-07' } })
+    fireEvent.change(screen.getByLabelText(/마감일/), { target: { value: '2026-12-11' } })
+    fireEvent.keyDown(screen.getByLabelText(/^제목/), { key: 'Enter', ctrlKey: true })
+    expect(useAppStore.getState().data.tasks.length).toBe(before + 1)
+    // 저장되면 닫힘
+    expect(screen.getByText('닫힘')).toBeInTheDocument()
+  })
+
+  it('Esc를 누르면 저장 없이 닫힌다', () => {
+    const before = useAppStore.getState().data.tasks.length
+    render(<Harness initial={{ mode: 'create' }} />)
+    fireEvent.keyDown(screen.getByLabelText(/^제목/), { key: 'Escape' })
+    expect(screen.getByText('닫힘')).toBeInTheDocument()
+    expect(useAppStore.getState().data.tasks.length).toBe(before)
+  })
+
+  it('공수 스테퍼는 0.5 단위로 오르내리고 최소값을 지킨다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    const input = screen.getByLabelText(/예상 공수/)
+    fireEvent.click(screen.getByLabelText('공수 증가'))
+    expect(input).toHaveValue(1.5)
+    fireEvent.click(screen.getByLabelText('공수 감소'))
+    fireEvent.click(screen.getByLabelText('공수 감소'))
+    expect(input).toHaveValue(0.5)
+    fireEvent.click(screen.getByLabelText('공수 감소'))
+    expect(input).toHaveValue(0.5)
+  })
+
+  it('기간 프리셋: 이번 주를 누르면 월~금으로 설정된다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.click(screen.getByText('이번 주'))
+    const week = weekDatesOf(todayISO())
+    expect(screen.getByLabelText(/시작일/)).toHaveValue(week[0])
+    expect(screen.getByLabelText(/마감일/)).toHaveValue(week[4])
+  })
+
+  it('복제: 편집 중 TASK를 사본으로 새로 만든다', () => {
+    loginAs('최사원')
+    const src = useAppStore.getState().data.tasks.find((t) => t.title === '긴급 보안 패치 적용')!
+    render(<Harness initial={{ mode: 'edit', taskId: src.id }} />)
+    fireEvent.click(screen.getByText('복제'))
+    expect(screen.getByLabelText(/^제목/)).toHaveValue('긴급 보안 패치 적용 (사본)')
+    fireEvent.click(screen.getByText('저장'))
+    const copy = useAppStore.getState().data.tasks.find((t) => t.title === '긴급 보안 패치 적용 (사본)')
+    expect(copy).toBeDefined()
+    expect(copy!.status).toBe('TODO')
+    expect(copy!.id).not.toBe(src.id)
+  })
+
+  it('템플릿에서 불러오기로 폼이 채워진다', () => {
+    loginAs('최사원')
+    const tpl = useAppStore.getState().data.templates.find((t) => t.title === 'BI/DW 데이터 추출')!
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText('템플릿에서 불러오기'), { target: { value: tpl.id } })
+    expect(screen.getByLabelText(/^제목/)).toHaveValue('BI/DW 데이터 추출')
+    expect(screen.getByLabelText(/예상 공수/)).toHaveValue(4)
+    expect(screen.getByText('추출 쿼리 실행')).toBeInTheDocument()
   })
 })

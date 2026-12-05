@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
+import { addDays } from 'date-fns'
 import type { ChecklistItem, CycleType, ID } from '../types'
 import { CYCLE_TYPES } from '../types'
-import { countWorkingDays } from '../domain/dates'
+import { countWorkingDays, toDate, toISO, weekDatesOf } from '../domain/dates'
 import { buildTaskViews } from '../domain/progress'
 import { partData, useAppStore, type TaskInput } from '../store/useAppStore'
 import { Badge } from './components/Badge'
@@ -9,7 +10,7 @@ import { Modal } from './components/Modal'
 import { CYCLE_LABEL, fmtH, todayISO } from './format'
 
 export type TaskModalState =
-  | { mode: 'create'; parentTaskId?: ID }
+  | { mode: 'create'; parentTaskId?: ID; prefill?: Partial<TaskInput> }
   | { mode: 'edit'; taskId: ID }
 
 const CYCLE_NAME: Record<CycleType, string> = {
@@ -23,8 +24,9 @@ function TaskModalInner({ state, onClose, onSwitch }: {
   onSwitch: (next: TaskModalState) => void
 }) {
   const store = useAppStore()
-  const { tasks, members, settings } = partData(store.data)
+  const { tasks, members, settings, templates } = partData(store.data)
   const editing = state.mode === 'edit' ? tasks.find((t) => t.id === state.taskId) : undefined
+  const prefill = state.mode === 'create' ? state.prefill : undefined
   const parentTaskId = state.mode === 'create' ? state.parentTaskId : editing?.parentTaskId
   const parentTask = parentTaskId ? tasks.find((t) => t.id === parentTaskId) : undefined
   const children = editing ? tasks.filter((t) => t.parentTaskId === editing.id) : []
@@ -34,20 +36,58 @@ function TaskModalInner({ state, onClose, onSwitch }: {
     [editing, tasks],
   )
 
-  const [title, setTitle] = useState(editing?.title ?? '')
-  const [description, setDescription] = useState(editing?.description ?? '')
-  const [prerequisites, setPrerequisites] = useState(editing?.prerequisites ?? '')
-  const [cycleType, setCycleType] = useState<CycleType>(editing?.cycleType ?? parentTask?.cycleType ?? 'SINGLE')
-  const [assigneeId, setAssigneeId] = useState(editing?.assigneeId ?? '')
-  const [startDate, setStartDate] = useState(editing?.startDate ?? todayISO())
-  const [endDate, setEndDate] = useState(editing?.endDate ?? todayISO())
-  const [estimatedHours, setEstimatedHours] = useState(editing?.estimatedHours ?? 1)
-  const [progress, setProgress] = useState(editing?.progress ?? 0)
-  const [checklist, setChecklist] = useState<ChecklistItem[]>(editing?.checklist ?? [])
+  const [title, setTitle] = useState(editing?.title ?? prefill?.title ?? '')
+  const [description, setDescription] = useState(editing?.description ?? prefill?.description ?? '')
+  const [prerequisites, setPrerequisites] = useState(editing?.prerequisites ?? prefill?.prerequisites ?? '')
+  const [cycleType, setCycleType] = useState<CycleType>(
+    editing?.cycleType ?? prefill?.cycleType ?? parentTask?.cycleType ?? 'SINGLE',
+  )
+  // 스마트 기본값: 하위는 부모 담당자, 그 외엔 로그인한 나
+  const [assigneeId, setAssigneeId] = useState(
+    editing?.assigneeId ?? prefill?.assigneeId ?? parentTask?.assigneeId ??
+      store.data.loggedInMemberId ?? store.data.currentMemberId ?? '',
+  )
+  const [startDate, setStartDate] = useState(editing?.startDate ?? prefill?.startDate ?? todayISO())
+  const [endDate, setEndDate] = useState(editing?.endDate ?? prefill?.endDate ?? todayISO())
+  const [estimatedHours, setEstimatedHours] = useState(editing?.estimatedHours ?? prefill?.estimatedHours ?? 1)
+  const [progress, setProgress] = useState(editing?.progress ?? prefill?.progress ?? 0)
+  const [checklist, setChecklist] = useState<ChecklistItem[]>(editing?.checklist ?? prefill?.checklist ?? [])
   const [newItem, setNewItem] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   const enabledCycles = CYCLE_TYPES.filter((c) => settings.enabledCycleTypes.includes(c))
+
+  const changeStartDate = (v: string) => {
+    setStartDate(v)
+    if (endDate < v) setEndDate(v) // 마감일 자동 보정
+  }
+  const setRange = (s: string, e: string) => {
+    setStartDate(s)
+    setEndDate(e)
+  }
+  const presetThisWeek = () => {
+    const w = weekDatesOf(todayISO())
+    setRange(w[0], w[4])
+  }
+  const presetNextWeek = () => {
+    const w = weekDatesOf(toISO(addDays(toDate(todayISO()), 7)))
+    setRange(w[0], w[4])
+  }
+  const nudgeHours = (dir: 1 | -1) => {
+    const unit = settings.hourUnit
+    setEstimatedHours((h) => Math.max(unit, Math.round((h + dir * unit) * 10) / 10))
+  }
+  const loadTemplate = (tplId: string) => {
+    const tpl = templates.find((t) => t.id === tplId)
+    if (!tpl) return
+    setTitle(tpl.title)
+    setDescription(tpl.description ?? '')
+    setPrerequisites(tpl.prerequisites ?? '')
+    setCycleType(tpl.cycleType)
+    setEstimatedHours(tpl.estimatedHours)
+    setChecklist(tpl.checklist.map((c) => ({ id: crypto.randomUUID(), text: c.text, done: false })))
+    if (tpl.defaultAssigneeId) setAssigneeId(tpl.defaultAssigneeId)
+  }
 
   const save = () => {
     if (!isParent && countWorkingDays(startDate, endDate, settings) === 0) {
@@ -68,6 +108,26 @@ function TaskModalInner({ state, onClose, onSwitch }: {
     onClose()
   }
 
+  const duplicate = () => {
+    if (!editing) return
+    onSwitch({
+      mode: 'create',
+      parentTaskId: editing.parentTaskId,
+      prefill: {
+        title: `${editing.title} (사본)`,
+        description: editing.description,
+        prerequisites: editing.prerequisites,
+        cycleType: editing.cycleType,
+        assigneeId: editing.assigneeId,
+        startDate: editing.startDate,
+        endDate: editing.endDate,
+        estimatedHours: editing.estimatedHours,
+        progress: 0,
+        checklist: editing.checklist.map((c) => ({ id: crypto.randomUUID(), text: c.text, done: false })),
+      },
+    })
+  }
+
   const remove = () => {
     if (!editing) return
     const msg = isParent
@@ -84,10 +144,36 @@ function TaskModalInner({ state, onClose, onSwitch }: {
       title={editing ? 'TASK 편집' : parentTaskId ? '하위 TASK 등록' : '새 TASK 등록'}
       onClose={onClose}
     >
-      <div className="flex flex-col gap-3 text-sm">
+      <div
+        className="flex flex-col gap-3 text-sm"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onClose()
+          else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') save()
+        }}
+      >
+        {!editing && !parentTaskId && templates.length > 0 && (
+          <label className="flex items-center gap-2 rounded bg-blue-50 px-2 py-1.5 text-xs text-blue-800">
+            템플릿에서 불러오기
+            <select
+              className="flex-1 rounded border bg-white px-2 py-1 text-sm text-gray-900"
+              defaultValue=""
+              onChange={(e) => loadTemplate(e.target.value)}
+            >
+              <option value="">(선택 안 함)</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>{CYCLE_NAME[t.cycleType]} · {t.title}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="flex flex-col gap-1">
           제목
-          <input className="rounded border px-2 py-1" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input
+            autoFocus
+            className={`rounded border px-2 py-1 ${error && !title.trim() ? 'border-red-500' : ''}`}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
         </label>
         <label className="flex flex-col gap-1">
           상세 내용
@@ -127,22 +213,40 @@ function TaskModalInner({ state, onClose, onSwitch }: {
             <div className="grid grid-cols-2 gap-3">
               <label className="flex flex-col gap-1">
                 시작일
-                <input type="date" className="rounded border px-2 py-1" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+                <input type="date" className="rounded border px-2 py-1" value={startDate} onChange={(e) => changeStartDate(e.target.value)} />
               </label>
               <label className="flex flex-col gap-1">
                 마감일
                 <input type="date" className="rounded border px-2 py-1" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
               </label>
             </div>
+            <div className="flex items-center gap-1 text-xs text-gray-500">
+              기간 프리셋:
+              <button type="button" className="rounded border px-1.5 py-0.5 hover:bg-gray-100"
+                onClick={() => setRange(todayISO(), todayISO())}>오늘</button>
+              <button type="button" className="rounded border px-1.5 py-0.5 hover:bg-gray-100"
+                onClick={presetThisWeek}>이번 주</button>
+              <button type="button" className="rounded border px-1.5 py-0.5 hover:bg-gray-100"
+                onClick={presetNextWeek}>다음 주</button>
+            </div>
             <div className="grid grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1">
-                예상 공수 (h, {settings.hourUnit} 단위)
-                <input
-                  type="number" step={settings.hourUnit} min={settings.hourUnit}
-                  className="rounded border px-2 py-1" value={estimatedHours}
-                  onChange={(e) => setEstimatedHours(Number(e.target.value))}
-                />
-              </label>
+              <div className="flex flex-col gap-1">
+                <label htmlFor="task-est-hours">예상 공수 (h, {settings.hourUnit} 단위)</label>
+                <div className="flex items-center gap-1">
+                  <button type="button" aria-label="공수 감소"
+                    className="rounded border px-2 py-1 hover:bg-gray-100"
+                    onClick={() => nudgeHours(-1)}>−</button>
+                  <input
+                    id="task-est-hours"
+                    type="number" step={settings.hourUnit} min={settings.hourUnit}
+                    className="w-full rounded border px-2 py-1" value={estimatedHours}
+                    onChange={(e) => setEstimatedHours(Number(e.target.value))}
+                  />
+                  <button type="button" aria-label="공수 증가"
+                    className="rounded border px-2 py-1 hover:bg-gray-100"
+                    onClick={() => nudgeHours(1)}>＋</button>
+                </div>
+              </div>
               <label className="flex flex-col gap-1">
                 진행률 (%){checklist.length > 0 && ' — 체크리스트로 자동 계산'}
                 <input
@@ -209,15 +313,21 @@ function TaskModalInner({ state, onClose, onSwitch }: {
           </div>
         )}
         {error && <p className="text-red-600">{error}</p>}
-        <div className="flex justify-between">
-          {editing ? (
-            <button className="rounded border border-red-300 px-3 py-1 text-red-600 hover:bg-red-50" onClick={remove}>삭제</button>
-          ) : <span />}
+        <div className="flex items-center justify-between">
+          <div className="flex gap-2">
+            {editing && (
+              <button className="rounded border border-red-300 px-3 py-1 text-red-600 hover:bg-red-50" onClick={remove}>삭제</button>
+            )}
+            {editing && !isParent && (
+              <button className="rounded border px-3 py-1 hover:bg-gray-100" onClick={duplicate}>복제</button>
+            )}
+          </div>
           <div className="flex gap-2">
             <button className="rounded border px-3 py-1 hover:bg-gray-100" onClick={onClose}>취소</button>
-            <button className="rounded bg-blue-600 px-3 py-1 text-white hover:bg-blue-700" onClick={save}>저장</button>
+            <button className="rounded bg-blue-600 px-3 py-1 text-white hover:bg-blue-700" onClick={save} title="Ctrl+Enter">저장</button>
           </div>
         </div>
+        <p className="text-right text-[11px] text-gray-400">Ctrl/⌘+Enter 저장 · Esc 닫기</p>
       </div>
     </Modal>
   )
@@ -228,7 +338,9 @@ export function TaskModal(props: {
   onClose: () => void
   onSwitch: (next: TaskModalState) => void
 }) {
-  const key = props.state.mode === 'edit' ? `edit:${props.state.taskId}` : `create:${props.state.parentTaskId ?? 'root'}`
+  const key = props.state.mode === 'edit'
+    ? `edit:${props.state.taskId}`
+    : `create:${props.state.parentTaskId ?? 'root'}:${props.state.prefill ? 'p' : ''}`
   return <TaskModalInner key={key} {...props} />
 }
 
