@@ -4,6 +4,7 @@ import type { TaskView } from '../../domain/progress'
 import { barSpan } from '../ganttUtils'
 import { fmtH } from '../format'
 import { effortOutlook } from '../../domain/effort'
+import { barColStyle } from './TimelineGrid'
 
 /* 상태별 외형: 연한 바탕 + 왼쪽 상태 모서리 + 진행률만큼 차오르는 속 채움 */
 const LOOK = {
@@ -29,12 +30,17 @@ const LOOK = {
   },
 } as const
 
-export function TaskBar({ view, days, todayISO, settings, onClick }: {
+/**
+ * TASK 바. 기본값은 tl-row 그리드의 직접 자식으로서 스스로 날짜 열에 자리잡는다.
+ * 드래그 래퍼 등 부모가 이미 열 배치를 맡았다면 fill을 켜서 가로로 꽉 채운다.
+ */
+export function TaskBar({ view, days, todayISO, settings, onClick, fill }: {
   view: TaskView
   days: string[]
   todayISO: string
   settings: PartSettings
   onClick?: () => void
+  fill?: boolean
 }) {
   const span = barSpan(view, days)
   if (!span) return null
@@ -51,33 +57,37 @@ export function TaskBar({ view, days, todayISO, settings, onClick }: {
     : ''
   const look = LOOK[state]
   const progress = Math.min(100, Math.max(0, view.progress))
-  // 열이 많은데 칸 수가 적으면(월 단위의 하루짜리 등) 글자가 들어갈 공간이 없다
+  // 월 단위의 짧은 바: 전체 문구 대신 공수만 축약 표기하고, 전체 정보는 호버 팝업으로
   const narrow = span.span <= 2 && days.length > 7
   return (
-    <div className="grid gap-px py-0.5" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
-      <button
-        type="button"
-        onClick={onClick}
-        style={{ gridColumn: `${span.col} / span ${span.span}` }}
-        className={`group/bar relative isolate min-w-[12px] rounded-md border border-l-[3px] text-left text-xs transition-shadow hover:z-20 hover:shadow-raise ${
-          narrow ? 'overflow-visible' : 'overflow-hidden'
-        } ${look.frame}`}
-        title={`${view.task.title} — ${fmtH(view.estimatedHours)} · ${view.progress}%`}
-      >
-        {state !== 'done' && progress > 0 && (
-          <span aria-hidden
-            className={`absolute inset-y-0 left-0 -z-10 overflow-hidden rounded-l-[2px] ${look.fill}`}
-            style={{ width: `${progress}%` }} />
-        )}
-        <span className={`block truncate px-2 py-[5px] font-semibold ${look.text} ${narrow ? 'invisible' : ''}`}>
+    <button
+      type="button"
+      onClick={onClick}
+      style={fill ? undefined : barColStyle(span)}
+      className={`group/bar relative isolate w-full min-w-[12px] self-center rounded-md border border-l-[3px] text-left text-xs transition-shadow hover:z-20 hover:shadow-raise ${
+        narrow ? 'overflow-visible' : 'overflow-hidden'
+      } ${look.frame}`}
+      title={`${view.task.title} — ${fmtH(view.estimatedHours)} · ${view.progress}%`}
+    >
+      {state !== 'done' && progress > 0 && (
+        <span aria-hidden
+          className={`absolute inset-y-0 left-0 -z-10 overflow-hidden rounded-l-[2px] ${look.fill}`}
+          style={{ width: `${progress}%` }} />
+      )}
+      {narrow ? (
+        <span className={`block truncate px-1 py-[5px] text-center text-[10px] font-semibold leading-4 ${look.text}`}>
+          {fmtH(view.estimatedHours)}
+        </span>
+      ) : (
+        <span className={`block truncate px-2 py-[5px] font-semibold ${look.text}`}>
           {fmtH(view.estimatedHours)} · {view.progress}%{effortNote}
         </span>
-        {narrow && (
-          <span className={`pointer-events-none absolute left-1/2 top-1/2 z-30 hidden -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-md border border-line bg-surface px-1.5 py-0.5 text-[11px] font-semibold shadow-pop group-hover/bar:block ${look.text}`}>
-            {fmtH(view.estimatedHours)} · {view.progress}%{effortNote}
-          </span>
-        )}
-      </button>
-    </div>
+      )}
+      {narrow && (
+        <span className={`pointer-events-none absolute left-1/2 top-full z-30 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-surface px-1.5 py-0.5 text-[11px] font-semibold shadow-pop group-hover/bar:block ${look.text}`}>
+          {fmtH(view.estimatedHours)} · {view.progress}%{effortNote}
+        </span>
+      )}
+    </button>
   )
 }

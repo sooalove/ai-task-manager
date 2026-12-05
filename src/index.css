@@ -274,6 +274,14 @@
   letter-spacing: -0.005em;
 }
 
+/* 타임라인 공통 행 — 한 화면의 모든 행(머리글·오버레이·부하 셀·바)이
+   같은 열 체계를 공유한다. --tl-label(제목 열 폭)과 --tl-cols(날짜 수)는
+   timelineVars()가 타임라인 컨테이너에 한 번만 지정한다. */
+@utility tl-row {
+  display: grid;
+  grid-template-columns: var(--tl-label) repeat(var(--tl-cols), minmax(0, 1fr));
+}
+
 /* 모눈종이 배경 — 로그인·복구 화면의 주간 그리드 모티프 */
 @utility paper-grid {
   background-color: var(--color-canvas);
