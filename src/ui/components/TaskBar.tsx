@@ -4,6 +4,30 @@ import type { TaskView } from '../../domain/progress'
 import { barSpan } from '../ganttUtils'
 import { CYCLE_LABEL, fmtH } from '../format'
 
+/* 상태별 외형: 연한 바탕 + 왼쪽 상태 모서리 + 진행률만큼 차오르는 속 채움 */
+const LOOK = {
+  done: {
+    frame: 'border-line border-l-done bg-done-soft',
+    fill: 'bg-done/15',
+    text: 'text-done-text',
+  },
+  risk: {
+    frame: 'border-risk/25 border-l-risk bg-risk-soft',
+    fill: 'bg-risk/15',
+    text: 'text-risk-text',
+  },
+  doing: {
+    frame: 'border-doing/20 border-l-doing bg-doing-soft',
+    fill: 'bg-doing/14',
+    text: 'text-doing-text',
+  },
+  todo: {
+    frame: 'border-todo/25 border-l-todo bg-todo-soft',
+    fill: 'bg-todo/14',
+    text: 'text-todo-text',
+  },
+} as const
+
 export function TaskBar({ view, days, todayISO, settings, onClick }: {
   view: TaskView
   days: string[]
@@ -13,21 +37,26 @@ export function TaskBar({ view, days, todayISO, settings, onClick }: {
 }) {
   const span = barSpan(view, days)
   if (!span) return null
-  const color =
-    view.status === 'DONE' ? 'bg-gray-400'
-    : isAtRisk(view, todayISO, settings) ? 'bg-red-500'
-    : view.status === 'IN_PROGRESS' ? 'bg-blue-500'
-    : 'bg-sky-400'
+  const state =
+    view.status === 'DONE' ? 'done'
+    : isAtRisk(view, todayISO, settings) ? 'risk'
+    : view.status === 'IN_PROGRESS' ? 'doing'
+    : 'todo'
+  const look = LOOK[state]
+  const progress = Math.min(100, Math.max(0, view.progress))
   return (
     <div className="grid gap-px py-0.5" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
       <button
         type="button"
         onClick={onClick}
         style={{ gridColumn: `${span.col} / span ${span.span}` }}
-        className={`truncate rounded px-2 py-1 text-left text-xs text-white ${color}`}
+        className={`relative isolate overflow-hidden rounded-md border border-l-[3px] text-left text-xs transition-shadow hover:shadow-raise ${look.frame}`}
         title={view.task.title}
       >
-        {CYCLE_LABEL[view.task.cycleType]} {view.task.title} ({fmtH(view.estimatedHours)} · {view.progress}%)
+        <span aria-hidden className={`absolute inset-y-0 left-0 -z-10 ${look.fill}`} style={{ width: `${progress}%` }} />
+        <span className={`block truncate px-2 py-[5px] font-medium ${look.text}`}>
+          {CYCLE_LABEL[view.task.cycleType]} {view.task.title} ({fmtH(view.estimatedHours)} · {view.progress}%)
+        </span>
       </button>
     </div>
   )

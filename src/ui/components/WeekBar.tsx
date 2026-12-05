@@ -5,11 +5,24 @@ export function WeekBar({ week, onPrev, onToday, onNext }: {
   onNext: () => void
 }) {
   return (
-    <div className="mb-2 flex items-center gap-2 text-sm">
-      <button className="rounded border px-2 py-0.5 hover:bg-gray-100" onClick={onPrev}>◀</button>
-      <button className="rounded border px-2 py-0.5 hover:bg-gray-100" onClick={onToday}>이번 주</button>
-      <button className="rounded border px-2 py-0.5 hover:bg-gray-100" onClick={onNext}>▶</button>
-      <span className="font-medium">{week[0]} ~ {week[4]}</span>
+    <div className="flex items-center gap-3 text-sm">
+      <div className="inline-flex divide-x divide-line overflow-hidden rounded-ctl border border-line-strong bg-surface shadow-card">
+        <button
+          className="px-2 py-1 text-xs text-ink-soft transition-colors hover:bg-sunken hover:text-ink"
+          onClick={onPrev}
+          aria-label="이전 주"
+        >◀</button>
+        <button
+          className="px-2.5 py-1 text-xs font-medium transition-colors hover:bg-sunken"
+          onClick={onToday}
+        >이번 주</button>
+        <button
+          className="px-2 py-1 text-xs text-ink-soft transition-colors hover:bg-sunken hover:text-ink"
+          onClick={onNext}
+          aria-label="다음 주"
+        >▶</button>
+      </div>
+      <span className="font-semibold tracking-tight">{week[0]} ~ {week[4]}</span>
     </div>
   )
 }
