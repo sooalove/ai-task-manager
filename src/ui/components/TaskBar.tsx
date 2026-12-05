@@ -8,9 +8,9 @@ import { effortOutlook } from '../../domain/effort'
 /* 상태별 외형: 연한 바탕 + 왼쪽 상태 모서리 + 진행률만큼 차오르는 속 채움 */
 const LOOK = {
   done: {
-    frame: 'border-line border-l-done bg-done-soft',
-    fill: 'bg-done/15',
-    text: 'text-done-text',
+    frame: 'border-line border-l-line bg-surface',
+    fill: 'bg-ink/4',
+    text: 'text-ink-faint line-through decoration-ink-faint/60',
   },
   risk: {
     frame: 'border-risk/25 border-l-risk bg-risk-soft',

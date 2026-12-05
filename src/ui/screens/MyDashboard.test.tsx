@@ -152,3 +152,59 @@ describe('미배정·지연 위험 패널', () => {
     expect(screen.getAllByText(/기한 내 불가/).length).toBeGreaterThan(0)
   })
 })
+
+describe('완료 제외 · 드래그 배치', () => {
+  function loginAs3(name: string) {
+    const d = useAppStore.getState().data
+    const m = d.members.find((x) => x.name === name)!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: m.id, currentMemberId: m.id, currentPartId: m.partId },
+    })
+    return m
+  }
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('완료 제외를 체크하면 완료된 TASK가 타임라인에서 사라진다', () => {
+    const me = loginAs3('박대리')
+    const r = useAppStore.getState().createTask({
+      title: '끝난 일', cycleType: 'SINGLE', assigneeId: me.id,
+      startDate: '2026-12-07', endDate: '2026-12-08',
+      estimatedHours: 1, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    useAppStore.getState().completeTask(r.id, 1)
+    render(<MyDashboard />)
+    expect(screen.getAllByText(/끝난 일/).length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByLabelText('완료 제외'))
+    expect(screen.queryByText(/끝난 일/)).toBeNull()
+  })
+
+  it('미배정 TASK를 요일에 드롭하면 나에게 배정되고 그 날짜로 이동한다', () => {
+    const me = loginAs3('박대리')
+    const r = useAppStore.getState().createTask({
+      title: '받은 일정', cycleType: 'SINGLE',
+      startDate: '2026-12-07', endDate: '2026-12-08', // 2일짜리
+      estimatedHours: 2, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    render(<MyDashboard />)
+    const item = screen.getByTestId(`drag-${r.id}`)
+    const dt = { setData: vi.fn(), getData: vi.fn(() => r.id), dropEffect: '' }
+    fireEvent.dragStart(item, { dataTransfer: dt })
+    const zone = screen.getByTestId('drop-2026-12-10')
+    fireEvent.dragOver(zone, { dataTransfer: dt })
+    fireEvent.drop(zone, { dataTransfer: dt })
+    const t = useAppStore.getState().data.tasks.find((x) => x.id === r.id)!
+    expect(t.assigneeId).toBe(me.id)
+    expect(t.startDate).toBe('2026-12-10')
+    expect(t.endDate).toBe('2026-12-11') // 기간(1일 차) 유지
+  })
+})

@@ -35,3 +35,18 @@ describe('화면 렌더 스모크', () => {
     expect(screen.getByText(/김파트장/)).toBeInTheDocument()
   })
 })
+
+describe('TASK별 탭 완료 제외', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => cleanup())
+
+  it('완료 제외를 체크하면 완료된 하위 TASK가 숨는다', () => {
+    render(<PartOverview />)
+    fireEvent.click(screen.getByText('📋 TASK별 진행현황'))
+    expect(screen.getAllByText(/배포 계획서 작성/).length).toBeGreaterThan(0) // 시드의 DONE 하위
+    fireEvent.click(screen.getByLabelText('완료 제외'))
+    expect(screen.queryByText(/배포 계획서 작성/)).toBeNull()
+  })
+})

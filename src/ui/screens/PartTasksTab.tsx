@@ -19,6 +19,7 @@ export function PartTasksTab() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | TaskStatus>('ALL')
   const [assigneeFilter, setAssigneeFilter] = useState<'ALL' | string>('ALL')
   const [riskOnly, setRiskOnly] = useState(false)
+  const [hideDone, setHideDone] = useState(false)
   const [collapsed, setCollapsed] = useState<Set<ID>>(new Set())
   const [modal, setModal] = useState<TaskModalState | null>(null)
   const [completing, setCompleting] = useState<ID | null>(null)
@@ -31,6 +32,7 @@ export function PartTasksTab() {
   const views = buildTaskViews(tasks).filter((v) =>
     (statusFilter === 'ALL' || v.status === statusFilter) &&
     matchesAssignee(v) &&
+    (!hideDone || v.status !== 'DONE') &&
     (!riskOnly || isAtRisk(v, today, settings) || v.children.some((c) => isAtRisk(c, today, settings))))
 
   const toggle = (id: ID) => {
@@ -68,7 +70,10 @@ export function PartTasksTab() {
         ) : (
           <span className="shrink-0 text-xs text-ink-faint">{index === (total ?? 0) - 1 ? '└' : '├'}</span>
         )}
-        <button className="min-w-0 truncate font-semibold underline-offset-2 hover:underline"
+        <button
+          className={`min-w-0 truncate font-semibold underline-offset-2 hover:underline ${
+            v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : ''
+          }`}
           onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>
           {v.task.title}
         </button>
@@ -113,6 +118,10 @@ export function PartTasksTab() {
           <input type="checkbox" checked={riskOnly} onChange={(e) => setRiskOnly(e.target.checked)} />
           🚨 지연임박만
         </label>
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-soft">
+          <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
+          완료 제외
+        </label>
         <button className="btn btn-primary ml-auto"
           onClick={() => setModal({ mode: 'create' })}>+ 새 TASK 등록</button>
       </div>
@@ -122,7 +131,9 @@ export function PartTasksTab() {
           <div key={v.task.id} className="contents">
             {row(v, 0)}
             {v.isParent && !collapsed.has(v.task.id) &&
-              v.children.map((c, i) => row(c, 1, i, v.children.length))}
+              v.children
+                .filter((c) => !hideDone || c.status !== 'DONE')
+                .map((c, i, arr) => row(c, 1, i, arr.length))}
           </div>
         ))}
       </div>

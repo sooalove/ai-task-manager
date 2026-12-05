@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useState, type DragEvent } from 'react'
+import { addDays, differenceInCalendarDays } from 'date-fns'
+import { toDate, toISO } from '../../domain/dates'
 import type { ID } from '../../types'
 import { buildTaskViews, flattenViews, type TaskView } from '../../domain/progress'
 import { isAtRisk } from '../../domain/risk'
@@ -36,6 +38,9 @@ export function MyDashboard() {
   const [completing, setCompleting] = useState<ID | null>(null)
   const [expanded, setExpanded] = useState<ID | null>(null)
   const [savedId, setSavedId] = useState<ID | null>(null)
+  const [hideDone, setHideDone] = useState(false)
+  const [dragging, setDragging] = useState(false)
+  const [dropHover, setDropHover] = useState<string | null>(null)
 
   if (!me) return <p className="text-sm text-ink-soft">상단에서 사용자를 선택하세요.</p>
 
@@ -46,7 +51,9 @@ export function MyDashboard() {
     doing: mine.filter((v) => v.status === 'IN_PROGRESS'),
     atRisk: mine.filter((v) => isAtRisk(v, today, settings)),
   }
-  const inWeek = mine.filter((v) => v.startDate <= wk.workWeek[4] && v.endDate >= wk.workWeek[0])
+  const inWeek = mine.filter((v) =>
+    v.startDate <= wk.workWeek[4] && v.endDate >= wk.workWeek[0] &&
+    (!hideDone || v.status !== 'DONE'))
 
   // 방금 저장한 TASK가 현재 화면 조건(내 담당·보는 주) 밖이면 사유 안내
   const savedView = savedId
@@ -68,6 +75,23 @@ export function MyDashboard() {
     v.status !== 'DONE' &&
     (isAtRisk(v, today, settings) || effortOutlook(v, today, settings).severity !== 'OK'))
   const memberName = (id?: string) => members.find((m) => m.id === id)?.name ?? '미배정'
+
+  // 패널에서 받은 일정을 타임라인 요일로 끌어다 놓기: 나에게 배정 + 기간 유지 이동
+  const handleDrop = (e: DragEvent, date: string) => {
+    e.preventDefault()
+    setDragging(false)
+    setDropHover(null)
+    const id = e.dataTransfer.getData('text/plain')
+    const t = tasks.find((x) => x.id === id)
+    if (!t || !me) return
+    const span = differenceInCalendarDays(toDate(t.endDate), toDate(t.startDate))
+    store.updateTask(id, {
+      assigneeId: me,
+      startDate: date,
+      endDate: toISO(addDays(toDate(date), span)),
+    })
+    setSavedId(id)
+  }
 
   return (
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -97,13 +121,35 @@ export function MyDashboard() {
       </div>
       <div className="ui-card p-4">
         <div className="flex items-center justify-between gap-2 pb-3">
-          <WeekBar week={wk.workWeek} onPrev={wk.prev} onToday={wk.today} onNext={wk.next} />
+          <div className="flex items-center gap-4">
+            <WeekBar week={wk.workWeek} onPrev={wk.prev} onToday={wk.today} onNext={wk.next} />
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-soft">
+              <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
+              완료 제외
+            </label>
+          </div>
           <button
             className="btn btn-primary"
             onClick={() => setModal({ mode: 'create' })}
           >+ 새 TASK 등록</button>
         </div>
         <div className="relative">
+          {dragging && (
+            <div className="absolute inset-0 z-10 grid" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
+              {wk.workWeek.map((d) => (
+                <div
+                  key={d}
+                  data-testid={`drop-${d}`}
+                  onDragOver={(e) => { e.preventDefault(); setDropHover(d) }}
+                  onDragLeave={() => setDropHover(null)}
+                  onDrop={(e) => handleDrop(e, d)}
+                  className={`rounded-md border-2 border-dashed transition-colors ${
+                    dropHover === d ? 'border-accent bg-accent/10' : 'border-line'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 grid"
@@ -184,10 +230,17 @@ export function MyDashboard() {
       <aside className="flex min-w-0 flex-col gap-4">
         <div className="ui-card p-4">
           <h3 className="pb-2 text-sm font-bold">미배정 TASK <span className="font-medium text-ink-faint">({unassigned.length})</span></h3>
+          <p className="pb-2 text-[11px] text-ink-faint">항목을 왼쪽 타임라인의 요일로 끌어다 놓으면 나에게 배정됩니다.</p>
           {unassigned.length === 0 && <p className="text-xs text-ink-faint">없음 — 모두 배정되어 있습니다.</p>}
           <div className="flex flex-col gap-2">
             {unassigned.map((v) => (
-              <div key={v.task.id} className="flex items-center gap-2 text-sm">
+              <div
+                key={v.task.id}
+                data-testid={`drag-${v.task.id}`}
+                draggable
+                onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.task.id); setDragging(true) }}
+                onDragEnd={() => { setDragging(false); setDropHover(null) }}
+                className="flex cursor-grab items-center gap-2 text-sm active:cursor-grabbing">
                 <button className="min-w-0 flex-1 truncate text-left font-medium underline-offset-2 hover:underline"
                   onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>{v.task.title}</button>
                 <span className="shrink-0 text-[11px] text-ink-faint">
