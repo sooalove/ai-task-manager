@@ -89,6 +89,17 @@ export interface TemplateChild {
   defaultAssigneeId?: ID
 }
 
+// 템플릿 변경 이력 한 줄 — 누가·언제·무엇을 바꿨는가
+export interface TemplateRevision {
+  version: number
+  at: string // ISO 일시
+  byMemberId?: ID
+  byName: string // 당시 이름 (구성원이 지워져도 남도록 스냅샷)
+  action: 'CREATED' | 'EDITED' | 'REFINED_FROM_TASK' | 'IMPORTED_FROM_TASK'
+  changes: string[] // 사람이 읽는 변경 요약
+  sourceTaskId?: ID // TASK에서 반영된 경우
+}
+
 export interface TaskTemplate {
   id: ID
   partId: ID
@@ -101,6 +112,8 @@ export interface TaskTemplate {
   children: TemplateChild[]
   defaultAssigneeId?: ID
   lastGeneratedPeriodKey?: string
+  version: number // 1부터 증가
+  history: TemplateRevision[] // 최신이 앞
   updatedAt: string
 }
 

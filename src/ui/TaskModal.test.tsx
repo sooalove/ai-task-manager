@@ -5,7 +5,7 @@ import { todayISO } from './format'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from '../data/seed'
 import { useAppStore } from '../store/useAppStore'
-import { TaskModal } from './TaskModal'
+import { CompleteDialog, TaskModal } from './TaskModal'
 
 describe('TaskModal', () => {
   beforeEach(() => {
@@ -513,5 +513,134 @@ describe('TaskModal 반복 시리즈 삭제', () => {
     // 중간 회차에는 안내가 없다
     render(<TaskModal state={{ mode: 'edit', taskId: made[1].id }} onClose={() => {}} onSwitch={() => {}} />)
     expect(screen.queryByText(/마지막 회차/)).not.toBeInTheDocument()
+  })
+})
+
+describe('하위 행 체크리스트 · 템플릿 연동', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+    const d = useAppStore.getState().data
+    const leader = d.members.find((m) => m.name === '김파트장')!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: leader.id, currentMemberId: leader.id, currentPartId: leader.partId },
+    })
+  })
+  afterEach(() => cleanup())
+
+  it('하위 행 체크 항목을 엔터로 여러 개 추가할 수 있다 (저장은 되지 않음)', () => {
+    const onClose = vi.fn()
+    render(<TaskModal state={{ mode: 'create' }} onClose={onClose} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText('제목'), { target: { value: '묶음' } })
+    fireEvent.click(screen.getByText('+ 하위 행 추가'))
+
+    const input = screen.getByLabelText('하위 1 체크 항목 추가')
+    fireEvent.change(input, { target: { value: '1단계' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.change(input, { target: { value: '2단계' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(screen.getByText('1단계')).toBeInTheDocument()
+    expect(screen.getByText('2단계')).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled() // 엔터가 폼 저장으로 번지지 않는다
+    expect((input as HTMLInputElement).value).toBe('')
+  })
+
+  it('하위 행 체크리스트가 생성된 하위 TASK로 넘어간다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText('제목'), { target: { value: '체크 묶음' } })
+    fireEvent.click(screen.getByText('+ 하위 행 추가'))
+    fireEvent.change(screen.getByLabelText('하위 1 제목'), { target: { value: '수집' } })
+    const input = screen.getByLabelText('하위 1 체크 항목 추가')
+    fireEvent.change(input, { target: { value: '원장 확인' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.click(screen.getByText('저장'))
+
+    const child = useAppStore.getState().data.tasks.find((t) => t.title === '수집')!
+    expect(child.checklist.map((c) => c.text)).toEqual(['원장 확인'])
+  })
+
+  it('하위가 있는 템플릿을 불러오면 하위 행까지 채워진다', () => {
+    const store = useAppStore.getState()
+    store.saveTemplate({
+      cycleType: 'MONTHLY', title: '월간 정산', estimatedHours: 5,
+      checklist: [],
+      children: [
+        { title: '자료 수집', estimatedHours: 2, checklist: [{ text: '원장 확인' }] },
+        { title: '보고서 작성', estimatedHours: 3, checklist: [] },
+      ],
+    })
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    const tpl = useAppStore.getState().data.templates.find((t) => t.title === '월간 정산')!
+    fireEvent.change(screen.getByLabelText(/템플릿/), { target: { value: tpl.id } })
+
+    expect(screen.getByDisplayValue('월간 정산')).toBeInTheDocument()
+    expect((screen.getByLabelText('하위 1 제목') as HTMLInputElement).value).toBe('자료 수집')
+    expect((screen.getByLabelText('하위 2 제목') as HTMLInputElement).value).toBe('보고서 작성')
+    expect(screen.getByText('원장 확인')).toBeInTheDocument()
+  })
+
+  it('완료된 TASK 편집 화면에 템플릿 등록이 나오고, 누르면 템플릿이 생긴다', () => {
+    const store = useAppStore.getState()
+    const r = store.createTask({
+      title: '주간 점검', cycleType: 'WEEKLY',
+      startDate: '2026-12-07', endDate: '2026-12-11',
+      estimatedHours: 2, progress: 0, checklist: [],
+      assigneeId: useAppStore.getState().data.loggedInMemberId,
+    })
+    const id = r.ok ? r.id : ''
+    useAppStore.getState().completeTask(id, 2)
+
+    render(<TaskModal state={{ mode: 'edit', taskId: id }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.click(screen.getByText('템플릿으로 등록'))
+    expect(screen.getByText(/템플릿으로 등록했습니다 \(v1\)/)).toBeInTheDocument()
+    expect(useAppStore.getState().data.templates.some((t) => t.title === '주간 점검')).toBe(true)
+  })
+})
+
+describe('CompleteDialog 템플릿 저장 안내', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+    const d = useAppStore.getState().data
+    const leader = d.members.find((m) => m.name === '김파트장')!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: leader.id, currentMemberId: leader.id, currentPartId: leader.partId },
+    })
+  })
+  afterEach(() => cleanup())
+
+  it('주기 업무를 완료하면 템플릿 저장을 묻고, 저장하면 템플릿이 생긴다', () => {
+    const store = useAppStore.getState()
+    const r = store.createTask({
+      title: '월간 결산', cycleType: 'MONTHLY',
+      startDate: '2026-12-07', endDate: '2026-12-11',
+      estimatedHours: 4, progress: 0, checklist: [],
+      assigneeId: store.data.loggedInMemberId,
+    })
+    const id = r.ok ? r.id : ''
+    const onClose = vi.fn()
+    render(<CompleteDialog taskId={id} onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: '완료 처리' }))
+
+    expect(screen.getByText('업무 프로세스 템플릿에 저장')).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('템플릿으로 저장'))
+    expect(useAppStore.getState().data.templates.some((t) => t.title === '월간 결산')).toBe(true)
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('단일 업무는 완료 후 템플릿을 묻지 않는다', () => {
+    const store = useAppStore.getState()
+    const r = store.createTask({
+      title: '일회성 작업', cycleType: 'SINGLE',
+      startDate: '2026-12-07', endDate: '2026-12-11',
+      estimatedHours: 1, progress: 0, checklist: [],
+      assigneeId: store.data.loggedInMemberId,
+    })
+    const id = r.ok ? r.id : ''
+    const onClose = vi.fn()
+    render(<CompleteDialog taskId={id} onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: '완료 처리' }))
+    expect(onClose).toHaveBeenCalled()
+    expect(screen.queryByText('업무 프로세스 템플릿에 저장')).toBeNull()
   })
 })

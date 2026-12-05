@@ -611,3 +611,110 @@ describe('체크리스트 체크 시 자동 착수 (H2)', () => {
     expect(store.getState().data.tasks.find((x) => x.id === id)!.status).toBe('DONE')
   })
 })
+
+describe('템플릿 버전·히스토리', () => {
+  function makeDone(store: ReturnType<typeof freshStore>['store'], withChildren: boolean) {
+    const s = store.getState()
+    const members = s.data.members.filter((m) => m.partId === s.data.currentPartId)
+    if (!withChildren) {
+      const r = s.createTask(mkInput({
+        title: '주간 리포트', cycleType: 'WEEKLY', assigneeId: members[0].id,
+        checklist: [{ id: 'c1', text: '집계', done: false }],
+      }))
+      const id = r.ok ? r.id : ''
+      store.getState().completeTask(id, 3)
+      return id
+    }
+    const r = s.createTaskWithChildren(
+      mkInput({ title: '월간 정산', cycleType: 'MONTHLY', estimatedHours: 0.5 }),
+      [
+        { title: '자료 수집', assigneeIds: [members[0].id], startDate: '', endDate: '', estimatedHours: 2,
+          checklist: [{ id: 'k1', text: '원장 확인', done: false }] },
+        { title: '보고서 작성', assigneeIds: [members[1].id], startDate: '', endDate: '', estimatedHours: 3 },
+      ],
+    )
+    const parentId = r.ok ? r.id : ''
+    const kids = store.getState().data.tasks.filter((t) => t.parentTaskId === parentId)
+    kids.forEach((k) => store.getState().completeTask(k.id, k.estimatedHours))
+    return parentId
+  }
+
+  it('하위가 모두 완료되면 상위도 완료되고 실제 공수가 합산된다', () => {
+    const { store } = freshStore()
+    const parentId = makeDone(store, true)
+    const parent = store.getState().data.tasks.find((t) => t.id === parentId)!
+    expect(parent.status).toBe('DONE')
+    expect(parent.actualHours).toBe(5) // 2 + 3
+  })
+
+  it('TASK를 템플릿으로 등록하면 하위 구성·체크리스트가 함께 담기고 v1 이력이 남는다', () => {
+    const { store } = freshStore()
+    const parentId = makeDone(store, true)
+    const r = store.getState().saveTemplateFromTask(parentId)
+    expect(r.ok && r.created).toBe(true)
+
+    const tpl = store.getState().data.templates.find((t) => t.title === '월간 정산')!
+    expect(tpl.version).toBe(1)
+    expect(tpl.children.map((c) => c.title)).toEqual(['자료 수집', '보고서 작성'])
+    expect(tpl.children[0].checklist.map((c) => c.text)).toEqual(['원장 확인'])
+    expect(tpl.estimatedHours).toBe(5) // 하위 실제 공수 합
+    expect(tpl.history[0]).toMatchObject({ version: 1, action: 'IMPORTED_FROM_TASK' })
+    // 등록 후에는 TASK가 템플릿에 연결돼 다음엔 '반영'으로 이어진다
+    expect(store.getState().data.tasks.find((t) => t.id === parentId)!.templateId).toBe(tpl.id)
+  })
+
+  it('출처 템플릿이 있으면 새 버전으로 반영되고 변경 요약이 기록된다', () => {
+    const { store } = freshStore()
+    const parentId = makeDone(store, true)
+    store.getState().saveTemplateFromTask(parentId)
+    const tplId = store.getState().data.templates.find((t) => t.title === '월간 정산')!.id
+
+    // 하위 공수를 바꾼 뒤 다시 반영
+    const kid = store.getState().data.tasks.find((t) => t.parentTaskId === parentId)!
+    store.getState().updateTask(kid.id, { estimatedHours: 8 })
+    store.getState().completeTask(kid.id, 8)
+    const r2 = store.getState().saveTemplateFromTask(parentId)
+    expect(r2).toMatchObject({ ok: true, templateId: tplId, version: 2, created: false })
+
+    const tpl = store.getState().data.templates.find((t) => t.id === tplId)!
+    expect(tpl.version).toBe(2)
+    expect(tpl.history).toHaveLength(2)
+    expect(tpl.history[0].action).toBe('REFINED_FROM_TASK')
+    expect(tpl.history[0].changes.join(' ')).toMatch(/공수/)
+  })
+
+  it('내용이 같으면 새 버전을 만들지 않는다', () => {
+    const { store } = freshStore()
+    const parentId = makeDone(store, true)
+    store.getState().saveTemplateFromTask(parentId)
+    const r2 = store.getState().saveTemplateFromTask(parentId)
+    expect(r2).toMatchObject({ ok: true, version: 1, created: false })
+    expect(store.getState().data.templates.find((t) => t.title === '월간 정산')!.history).toHaveLength(1)
+  })
+
+  it('asNew면 출처가 있어도 별도 템플릿으로 등록한다', () => {
+    const { store } = freshStore()
+    const parentId = makeDone(store, true)
+    store.getState().saveTemplateFromTask(parentId)
+    store.getState().saveTemplateFromTask(parentId, { asNew: true, title: '월간 정산 (변형)' })
+    const made = store.getState().data.templates.filter((t) => t.title.startsWith('월간 정산'))
+    expect(made).toHaveLength(2)
+  })
+
+  it('단일 주기 업무는 템플릿으로 등록할 수 없다', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTask(mkInput({ title: '일회성', cycleType: 'SINGLE' }))
+    const id = r.ok ? r.id : ''
+    expect(store.getState().saveTemplateFromTask(id)).toMatchObject({ ok: false })
+  })
+
+  it('완료 결과는 템플릿 저장 안내에 필요한 맥락을 돌려준다', () => {
+    const { store } = freshStore()
+    const s = store.getState()
+    const r = s.createTask(mkInput({ title: '주간 점검', cycleType: 'WEEKLY' }))
+    const id = r.ok ? r.id : ''
+    const out = store.getState().completeTask(id, 2)
+    expect(out).toMatchObject({ allDone: true, templatable: true, topTitle: '주간 점검', childCount: 0 })
+    expect(out.fromTemplateId).toBeUndefined()
+  })
+})

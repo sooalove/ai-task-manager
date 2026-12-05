@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CycleType, TaskTemplate, TemplateChild } from '../../types'
+import type { CycleType, TaskTemplate, TemplateChild, TemplateRevision } from '../../types'
 import { CYCLE_TYPES } from '../../types'
 import { partData, useAppStore, type GenResult } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
@@ -129,7 +129,59 @@ function TemplateEditor({ tpl, onClose }: { tpl: TaskTemplate | null; onClose: (
   )
 }
 
+
+const ACTION_LABEL: Record<TemplateRevision['action'], string> = {
+  CREATED: '생성',
+  EDITED: '편집',
+  REFINED_FROM_TASK: 'TASK 완료 반영',
+  IMPORTED_FROM_TASK: 'TASK에서 등록',
+}
+
+/** '3일 전' 같은 상대 표기 — 정확한 일시는 이력 목록에서 본다 */
+function relTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime()
+  const min = Math.floor(diff / 60000)
+  if (min < 1) return '방금'
+  if (min < 60) return `${min}분 전`
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return `${hr}시간 전`
+  const day = Math.floor(hr / 24)
+  if (day < 30) return `${day}일 전`
+  return new Date(iso).toLocaleDateString('ko-KR')
+}
+
+function HistoryDialog({ tpl, onClose }: { tpl: TaskTemplate; onClose: () => void }) {
+  return (
+    <Modal title={`${tpl.title} — 변경 이력`} onClose={onClose}>
+      <div className="flex flex-col gap-2.5 text-sm">
+        <p className="m-0 text-xs text-ink-faint">
+          현재 v{tpl.version} · 최근 {tpl.history.length}건을 보관합니다.
+        </p>
+        {tpl.history.map((h) => (
+          <div key={`${h.version}-${h.at}`} className="flex flex-col gap-1 rounded-ctl border border-line bg-sunken/50 p-2.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+              <span className="rounded bg-accent-soft px-1.5 py-px font-semibold text-accent">v{h.version}</span>
+              <span className="font-semibold">{ACTION_LABEL[h.action]}</span>
+              <span className="text-ink-soft">{h.byName}</span>
+              <span className="ml-auto text-ink-faint" title={h.at}>
+                {new Date(h.at).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })}
+              </span>
+            </div>
+            <ul className="m-0 flex list-disc flex-col gap-0.5 pl-4 text-xs text-ink-soft">
+              {h.changes.map((c, i) => <li key={i}>{c}</li>)}
+            </ul>
+          </div>
+        ))}
+        <div className="flex justify-end border-t border-line pt-3">
+          <button className="btn btn-ghost" onClick={onClose}>닫기</button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 export function TemplatesScreen() {
+  const [historyOf, setHistoryOf] = useState<TaskTemplate | null>(null)
   const store = useAppStore()
   const { templates } = partData(store.data)
   const [editor, setEditor] = useState<{ tpl: TaskTemplate | null } | null>(null)
@@ -140,7 +192,7 @@ export function TemplatesScreen() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-[15px] font-bold tracking-tight">반복 업무 템플릿</h2>
+        <h2 className="text-[15px] font-bold tracking-tight">업무 프로세스 템플릿</h2>
         <div className="ml-auto flex gap-2">
           <button className="btn btn-ghost"
             onClick={() => generate(templates.map((t) => t.id))}
@@ -173,9 +225,16 @@ export function TemplatesScreen() {
               <span className="ml-auto shrink-0 text-xs font-medium text-ink-faint">{fmtH(t.estimatedHours)}</span>
             </div>
             <div className="text-xs text-ink-faint">
+              <span className="mr-1.5 rounded bg-sunken px-1.5 py-px font-semibold text-ink-soft">v{t.version}</span>
               하위 {t.children.length}개 · 체크리스트 {t.checklist.length}개
               {t.lastGeneratedPeriodKey && ` · 마지막 생성: ${periodKeyLabel(t.lastGeneratedPeriodKey)}`}
             </div>
+            {t.history.length > 0 && (
+              <button className="self-start text-[11px] font-medium text-accent underline-offset-2 hover:underline"
+                onClick={() => setHistoryOf(t)}>
+                변경 이력 {t.history.length}건 — 최근 {relTime(t.history[0].at)} · {t.history[0].byName}
+              </button>
+            )}
             <div className="mt-auto flex gap-1.5 border-t border-line pt-2.5">
               <button className="btn btn-primary px-2 py-0.5 text-xs"
                 onClick={() => generate([t.id])}>다음 주기 생성</button>
@@ -188,6 +247,7 @@ export function TemplatesScreen() {
         ))}
       </div>
       {editor && <TemplateEditor tpl={editor.tpl} onClose={() => setEditor(null)} />}
+      {historyOf && <HistoryDialog tpl={historyOf} onClose={() => setHistoryOf(null)} />}
     </div>
   )
 }

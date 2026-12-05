@@ -6,10 +6,10 @@ import { countWorkingDays, nextWorkingDayOnOrAfter, toDate, toISO, weekDatesOf, 
 import { buildTaskViews } from '../domain/progress'
 import { divideHours } from '../domain/effort'
 import { isSeriesLast, MAX_OCCURRENCES, NO_END_HORIZON_MONTHS, RECUR_UNIT_LABEL, seriesEndNote, seriesOccurrences } from '../domain/recurrence'
-import { partData, useAppStore, type ChildRowInput, type TaskInput } from '../store/useAppStore'
+import { partData, useAppStore, type ChildRowInput, type CompleteOutcome, type TaskInput } from '../store/useAppStore'
 import { Badge } from './components/Badge'
 import { Modal } from './components/Modal'
-import { CYCLE_LABEL, fmtH, todayISO } from './format'
+import { fmtH, todayISO } from './format'
 
 export type TaskModalState =
   | { mode: 'create'; parentTaskId?: ID; prefill?: Partial<TaskInput> }
@@ -69,6 +69,9 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   const [progress, setProgress] = useState(editing?.progress ?? prefill?.progress ?? 0)
   const [checklist, setChecklist] = useState<ChecklistItem[]>(editing?.checklist ?? prefill?.checklist ?? [])
   const [newItem, setNewItem] = useState('')
+  // 하위 행별 '체크 항목 추가' 입력값 (행 key → 입력 중 텍스트)
+  const [childNewItem, setChildNewItem] = useState<Record<string, string>>({})
+  const [tplNote, setTplNote] = useState<string | null>(null)
   const [splitN, setSplitN] = useState(2)
   const [customValues, setCustomValues] = useState<Record<string, string>>(
     editing?.customFields ?? prefill?.customFields ?? {},
@@ -201,6 +204,22 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       setAssigneeId(tpl.defaultAssigneeId)
       setSelectedAssignees([tpl.defaultAssigneeId])
     }
+    // 템플릿에 하위 TASK가 있으면 하위 행까지 그대로 불러온다 (상위만 들어오던 문제)
+    if (tpl.children.length > 0 && isComposeMode) {
+      setRepeatOn(false) // 하위 구성과 반복 설정은 상호배타
+      setSelectedAssignees([]) // 담당은 하위에서 정한다
+      setChildRows(tpl.children.map((c) => ({
+        key: crypto.randomUUID(),
+        title: c.title,
+        assigneeIds: [c.defaultAssigneeId ?? tpl.defaultAssigneeId ?? ''].filter(Boolean),
+        startDate: '',
+        endDate: '',
+        estimatedHours: c.estimatedHours,
+        checklist: c.checklist.map((i) => ({ id: crypto.randomUUID(), text: i.text, done: false })),
+      })))
+    } else {
+      setChildRows([])
+    }
   }
 
   const addChildRow = () => {
@@ -212,12 +231,26 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       startDate,
       endDate,
       estimatedHours: 1,
+      checklist: [],
     }])
   }
   const updateChildRow = (key: string, patch: Partial<ChildRow>) =>
     setChildRows((rows) => rows.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   const removeChildRow = (key: string) =>
     setChildRows((rows) => rows.filter((r) => r.key !== key))
+
+  const addChildCheck = (key: string) => {
+    const text = (childNewItem[key] ?? '').trim()
+    if (!text) return
+    setChildRows((rows) => rows.map((r) => (r.key === key
+      ? { ...r, checklist: [...(r.checklist ?? []), { id: crypto.randomUUID(), text, done: false }] }
+      : r)))
+    setChildNewItem((prev) => ({ ...prev, [key]: '' }))
+  }
+  const removeChildCheck = (key: string, itemId: string) =>
+    setChildRows((rows) => rows.map((r) => (r.key === key
+      ? { ...r, checklist: (r.checklist ?? []).filter((c) => c.id !== itemId) }
+      : r)))
 
   const save = () => {
     if (!isParent && !hasChildRows && countWorkingDays(startDate, endDate, settings) === 0) {
@@ -683,6 +716,34 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
                     {!row.startDate && !row.endDate && (
                       <p className="text-[11px] text-ink-faint">일자 미지정 — 저장 시 기본 기간({startDate} ~ {endDate})을 사용합니다. 아래 '기본 기간'에서 바꿀 수 있습니다.</p>
                     )}
+                    <div className="flex flex-col gap-1.5 rounded-ctl border border-line bg-sunken/60 p-2">
+                      <span className="field-label">완료 조건 체크리스트</span>
+                      {(row.checklist ?? []).map((c) => (
+                        <div key={c.id} className="flex items-center gap-2 text-[11px]">
+                          <span aria-hidden className="text-ink-faint">☐</span>
+                          <span className="flex-1">{c.text}</span>
+                          <button type="button" aria-label={`하위 ${i + 1} 체크 ${c.text} 삭제`}
+                            className="btn-quiet rounded px-1.5 hover:text-risk-text"
+                            onClick={() => removeChildCheck(row.key, c.id)}>삭제</button>
+                        </div>
+                      ))}
+                      <div className="flex gap-2">
+                        <input
+                          aria-label={`하위 ${i + 1} 체크 항목 추가`}
+                          className="field flex-1 py-1 text-[11px]" placeholder="체크 항목 추가"
+                          value={childNewItem[row.key] ?? ''}
+                          onChange={(e) => setChildNewItem((prev) => ({ ...prev, [row.key]: e.target.value }))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault() // 폼 전체 저장으로 번지지 않게
+                              addChildCheck(row.key)
+                            }
+                          }}
+                        />
+                        <button type="button" className="btn btn-ghost px-2 py-1 text-[11px]"
+                          onClick={() => addChildCheck(row.key)}>추가</button>
+                      </div>
+                    </div>
                   </div>
                 ))}
               </>
@@ -691,6 +752,42 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
               하위 행을 추가하면 상위는 묶음(제목·주기)만 갖고, 일정·공수·담당은 하위에서 관리됩니다.
               {childRows.length === 0 && ' 추가하지 않으면 단일 TASK로 저장됩니다.'}
             </p>
+          </div>
+        )}
+        {editing && !editing.parentTaskId && editing.status === 'DONE' && (
+          <div className="flex flex-col gap-2 rounded-ctl border border-accent-soft bg-accent-soft/30 p-2.5 text-xs">
+            <span className="font-semibold text-accent">업무 프로세스 템플릿에 등록</span>
+            <p className="m-0 text-ink-soft">
+              완료된 이 업무{isParent ? ` (하위 ${children.length}건 포함)` : ''}를 템플릿으로 남겨 다음 주기에 재사용합니다.
+              {editing.templateId
+                ? ' 이 업무는 기존 템플릿에서 생성됐습니다 — 등록하면 그 템플릿의 새 버전으로 반영됩니다.'
+                : ''}
+            </p>
+            {editing.cycleType === 'SINGLE' ? (
+              <p className="m-0 text-ink-faint">단일 업무는 템플릿으로 만들 수 없습니다. 주기를 지정한 뒤 다시 시도하세요.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn btn-ghost px-2 py-1"
+                  onClick={() => {
+                    const r = store.saveTemplateFromTask(editing.id)
+                    setTplNote(r.ok
+                      ? r.created
+                        ? `템플릿으로 등록했습니다 (v${r.version}).`
+                        : `기존 템플릿에 반영했습니다 (v${r.version}).`
+                      : r.error)
+                  }}>
+                  {editing.templateId ? '기존 템플릿에 반영' : '템플릿으로 등록'}
+                </button>
+                {editing.templateId && (
+                  <button type="button" className="btn btn-ghost px-2 py-1"
+                    onClick={() => {
+                      const r = store.saveTemplateFromTask(editing.id, { asNew: true })
+                      setTplNote(r.ok ? `새 템플릿으로 등록했습니다 (v${r.version}).` : r.error)
+                    }}>새 템플릿으로 등록</button>
+                )}
+              </div>
+            )}
+            {tplNote && <p role="status" className="m-0 font-medium text-load-ok-text">✓ {tplNote}</p>}
           </div>
         )}
         {editing && !editing.parentTaskId && !isParent && (
@@ -796,47 +893,70 @@ export function CompleteDialog({ taskId, onClose }: { taskId: ID; onClose: () =>
   const store = useAppStore()
   const task = store.data.tasks.find((t) => t.id === taskId)
   const [actualHours, setActualHours] = useState(task?.estimatedHours ?? 1)
-  const [refineStep, setRefineStep] = useState(false)
+  // 완료 후 템플릿 저장 단계 (구글 캘린더식 '다음 행동' 확인)
+  const [outcome, setOutcome] = useState<CompleteOutcome | null>(null)
+  const [saveNote, setSaveNote] = useState<string | null>(null)
   if (!task) return null
 
   const complete = () => {
-    const { canRefineTemplate } = store.completeTask(taskId, actualHours)
-    if (canRefineTemplate) setRefineStep(true)
+    const r = store.completeTask(taskId, actualHours)
+    // 상위까지 완료됐고 주기 업무면 템플릿 저장을 물어본다
+    if (r.allDone && r.templatable) setOutcome(r)
     else onClose()
   }
 
-  return (
-    <Modal title={refineStep ? '템플릿 갱신' : '완료 처리'} onClose={onClose}>
-      {refineStep ? (
+  const saveToTemplate = (asNew: boolean) => {
+    if (!outcome?.topTaskId) return
+    const r = store.saveTemplateFromTask(outcome.topTaskId, { asNew })
+    if (!r.ok) { setSaveNote(r.error); return }
+    onClose()
+  }
+
+  if (outcome) {
+    const fromTemplate = Boolean(outcome.fromTemplateId)
+    return (
+      <Modal title="업무 프로세스 템플릿에 저장" onClose={onClose}>
         <div className="flex flex-col gap-3.5 text-sm">
-          <p className="leading-6">
-            {CYCLE_LABEL[task.cycleType]} 반복 업무입니다. 이번 회차의 실제 공수·체크리스트·필요사항으로
-            템플릿을 갱신할까요? 다음 주기 생성에 반영됩니다.
+          <p className="m-0 font-semibold">
+            ✓ {outcome.topTitle} 완료
+            {outcome.childCount > 0 && <span className="font-normal text-ink-soft"> (하위 {outcome.childCount}건 포함)</span>}
           </p>
-          <div className="flex justify-end gap-2 border-t border-line pt-3">
-            <button className="btn btn-ghost" onClick={onClose}>건너뛰기</button>
-            <button
-              className="btn btn-primary"
-              onClick={() => { store.refineTemplateFrom(taskId); onClose() }}
-            >갱신하기</button>
+          <p className="m-0 leading-6">
+            {fromTemplate
+              ? '이 업무는 기존 템플릿에서 생성됐습니다. 이번 회차의 실제 공수·체크리스트·하위 구성을 그 템플릿의 새 버전으로 반영할까요?'
+              : `이번 업무${outcome.childCount > 0 ? '와 하위 구성' : ''}을 업무 프로세스 템플릿으로 저장할까요? 다음 주기에 그대로 불러올 수 있습니다.`}
+          </p>
+          {saveNote && <p role="alert" className="m-0 font-medium text-risk-text">{saveNote}</p>}
+          <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
+            <button className="btn btn-ghost" onClick={onClose}>저장 안 함</button>
+            {fromTemplate && (
+              <button className="btn btn-ghost" onClick={() => saveToTemplate(true)}>새 템플릿으로</button>
+            )}
+            <button className="btn btn-primary" onClick={() => saveToTemplate(false)}>
+              {fromTemplate ? '기존 템플릿에 반영' : '템플릿으로 저장'}
+            </button>
           </div>
         </div>
-      ) : (
-        <div className="flex flex-col gap-3.5 text-sm">
-          <p className="font-semibold">{task.title}</p>
-          <label className="flex flex-col gap-1.5">
-            <span className="field-label">실제 투입 공수 (h) — 예상 {fmtH(task.estimatedHours)}</span>
-            <input
-              type="number" step={0.5} min={0} className="field"
-              value={actualHours} onChange={(e) => setActualHours(Number(e.target.value))}
-            />
-          </label>
-          <div className="flex justify-end gap-2 border-t border-line pt-3">
-            <button className="btn btn-ghost" onClick={onClose}>취소</button>
-            <button className="btn btn-success" onClick={complete}>완료 처리</button>
-          </div>
+      </Modal>
+    )
+  }
+
+  return (
+    <Modal title="완료 처리" onClose={onClose}>
+      <div className="flex flex-col gap-3.5 text-sm">
+        <p className="font-semibold">{task.title}</p>
+        <label className="flex flex-col gap-1.5">
+          <span className="field-label">실제 투입 공수 (h) — 예상 {fmtH(task.estimatedHours)}</span>
+          <input
+            type="number" step={0.5} min={0} className="field"
+            value={actualHours} onChange={(e) => setActualHours(Number(e.target.value))}
+          />
+        </label>
+        <div className="flex justify-end gap-2 border-t border-line pt-3">
+          <button className="btn btn-ghost" onClick={onClose}>취소</button>
+          <button className="btn btn-success" onClick={complete}>완료 처리</button>
         </div>
-      )}
+      </div>
     </Modal>
   )
 }

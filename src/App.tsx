@@ -11,7 +11,7 @@ import { resetSessionView } from './ui/usePeriod'
 const NAV = [
   ['my', '내 일정'],
   ['part', '파트 전체'],
-  ['templates', '템플릿'],
+  ['templates', '업무 프로세스 템플릿'],
   ['settings', '설정'],
 ] as const
 type Screen = (typeof NAV)[number][0]

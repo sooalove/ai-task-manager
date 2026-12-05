@@ -9,7 +9,7 @@ const TPL: TaskTemplate = {
   id: 'tpl1', partId: 'p', cycleType: 'WEEKLY', title: 'BI/DW 데이터 추출',
   prerequisites: 'DW 접근 권한', estimatedHours: 4,
   checklist: [{ text: '추출 쿼리 실행' }, { text: '결과 검증' }],
-  children: [], defaultAssigneeId: 'm1', updatedAt: '',
+  children: [], defaultAssigneeId: 'm1', version: 1, history: [], updatedAt: '',
 }
 
 describe('nextPeriod', () => {

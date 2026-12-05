@@ -19,7 +19,12 @@ export function migrate(raw: unknown): AppData {
   return {
     ...merged,
     members: Array.isArray(merged.members) ? merged.members : [],
-    templates: Array.isArray(merged.templates) ? merged.templates : [],
+    templates: (Array.isArray(merged.templates) ? merged.templates : []).map((t) => ({
+      ...t,
+      children: Array.isArray(t.children) ? t.children : [],
+      version: typeof t.version === 'number' ? t.version : 1,
+      history: Array.isArray(t.history) ? t.history : [],
+    })),
     capacityOverrides: Array.isArray(merged.capacityOverrides) ? merged.capacityOverrides : [],
     settings: (Array.isArray(merged.settings) ? merged.settings : []).map((s) => ({
       ...defaultSettings(s.partId),

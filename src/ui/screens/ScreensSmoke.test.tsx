@@ -25,7 +25,7 @@ describe('화면 렌더 스모크', () => {
 
   it('템플릿 화면이 시드 템플릿을 렌더한다', () => {
     render(<TemplatesScreen />)
-    expect(screen.getByText('반복 업무 템플릿')).toBeInTheDocument()
+    expect(screen.getByText('업무 프로세스 템플릿')).toBeInTheDocument()
     expect(screen.getByText('BI/DW 데이터 추출')).toBeInTheDocument()
     expect(screen.getAllByText('다음 주기 생성').length).toBeGreaterThan(0)
   })

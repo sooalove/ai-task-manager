@@ -11,7 +11,7 @@ import { divideHours, splitPeriod } from '../domain/effort'
 import { validateFieldDef } from '../domain/customFields'
 import type {
   CapacityLabel, ChecklistItem, CustomField, CycleType, ID, Member,
-  PartSettings, RecurrenceRule, Task, TaskStatus, TaskTemplate,
+  PartSettings, RecurrenceRule, Task, TaskStatus, TaskTemplate, TemplateChild, TemplateRevision,
 } from '../types'
 
 export interface TaskInput {
@@ -35,10 +35,56 @@ export interface ChildRowInput {
   startDate: string // '' 이면 상위 일정 사용
   endDate: string
   estimatedHours: number
+  checklist?: ChecklistItem[] // 완료 조건 — 상위와 같은 방식으로 입력
 }
 
 export type ActionResult = { ok: true } | { ok: false; error: string }
 export type CreateResult = { ok: true; id: ID } | { ok: false; error: string }
+export type TemplateDraft =
+  Omit<TaskTemplate, 'id' | 'partId' | 'updatedAt' | 'version' | 'history'> & { id?: ID }
+/** 완료 처리 결과 — 템플릿 저장 안내에 필요한 맥락 */
+export interface CompleteOutcome {
+  canRefineTemplate: boolean
+  allDone: boolean // 상위까지 전부 완료됐는가
+  topTaskId?: ID
+  topTitle?: string
+  fromTemplateId?: ID // 출처 템플릿 (있으면 그 템플릿에 반영)
+  templatable: boolean // 주기 업무라 템플릿으로 만들 수 있는가
+  childCount: number
+}
+export type TemplateSaveResult =
+  | { ok: true; templateId: ID; version: number; created: boolean }
+  | { ok: false; error: string }
+
+/** 두 템플릿 내용을 비교해 사람이 읽는 변경 요약을 만든다 */
+export function diffTemplate(
+  before: Pick<TaskTemplate, 'title' | 'description' | 'prerequisites' | 'estimatedHours' | 'checklist' | 'children' | 'cycleType' | 'defaultAssigneeId'> | undefined,
+  after: Pick<TaskTemplate, 'title' | 'description' | 'prerequisites' | 'estimatedHours' | 'checklist' | 'children' | 'cycleType' | 'defaultAssigneeId'>,
+): string[] {
+  if (!before) return ['템플릿 생성']
+  const out: string[] = []
+  if (before.title !== after.title) out.push(`제목: ${before.title} → ${after.title}`)
+  if (before.cycleType !== after.cycleType) out.push(`주기: ${before.cycleType} → ${after.cycleType}`)
+  if (before.estimatedHours !== after.estimatedHours) {
+    out.push(`예상 공수: ${before.estimatedHours}h → ${after.estimatedHours}h`)
+  }
+  if ((before.description ?? '') !== (after.description ?? '')) out.push('상세 내용 변경')
+  if ((before.prerequisites ?? '') !== (after.prerequisites ?? '')) out.push('필요 사항 변경')
+  if (before.defaultAssigneeId !== after.defaultAssigneeId) out.push('기본 담당자 변경')
+  const bc = before.checklist.map((c) => c.text)
+  const ac = after.checklist.map((c) => c.text)
+  if (bc.join('|') !== ac.join('|')) {
+    const added = ac.filter((t) => !bc.includes(t)).length
+    const removed = bc.filter((t) => !ac.includes(t)).length
+    out.push(`체크리스트 ${ac.length}개 (추가 ${added} · 삭제 ${removed})`)
+  }
+  const bch = before.children.map((c) => `${c.title}:${c.estimatedHours}`)
+  const ach = after.children.map((c) => `${c.title}:${c.estimatedHours}`)
+  if (bch.join('|') !== ach.join('|')) {
+    out.push(`하위 TASK ${before.children.length}개 → ${after.children.length}개`)
+  }
+  return out.length > 0 ? out : ['변경 없음']
+}
 export interface GenResult {
   templateId: ID
   title: string
@@ -101,12 +147,14 @@ export interface AppStore {
   toggleChecklistItem(taskId: ID, itemId: ID): void
   setProgress(taskId: ID, progress: number): void
   setStatus(taskId: ID, status: TaskStatus): void
-  completeTask(taskId: ID, actualHours?: number): { canRefineTemplate: boolean }
+  completeTask(taskId: ID, actualHours?: number): CompleteOutcome
   refineTemplateFrom(taskId: ID): void
   generateNextPeriods(templateIds: ID[], todayISO: string): GenResult[]
   setCapacity(memberId: ID, date: string, availableHours: number, label: CapacityLabel): void
   clearCapacity(memberId: ID, date: string): void
-  saveTemplate(tpl: Omit<TaskTemplate, 'id' | 'partId' | 'updatedAt'> & { id?: ID }): void
+  saveTemplate(tpl: TemplateDraft): void
+  /** TASK(하위 포함)를 템플릿으로 등록하거나, 출처 템플릿에 변경사항을 반영한다 */
+  saveTemplateFromTask(taskId: ID, opts?: { asNew?: boolean; title?: string }): TemplateSaveResult
   deleteTemplate(id: ID): void
   exportData(): string
   importData(text: string): ActionResult
@@ -115,6 +163,34 @@ export interface AppStore {
 export function createAppStore(repo: Repository, todayForSeed?: string) {
   const nowISO = () => new Date().toISOString()
   const newId = () => crypto.randomUUID()
+
+  // 템플릿 저장의 공통 마무리: 버전을 올리고 변경 이력을 남긴다 (최신이 앞)
+  const withRevision = (
+    d: AppData,
+    base: Partial<TaskTemplate> & Pick<TaskTemplate, 'id' | 'partId'>,
+    prev: TaskTemplate | undefined,
+    action: TemplateRevision['action'],
+    changes: string[],
+    sourceTaskId?: ID,
+  ): TaskTemplate => {
+    const me = d.members.find((m) => m.id === d.loggedInMemberId)
+    const version = (prev?.version ?? 0) + 1
+    const revision: TemplateRevision = {
+      version,
+      at: nowISO(),
+      byMemberId: me?.id,
+      byName: me?.name ?? '알 수 없음',
+      action,
+      changes,
+      sourceTaskId,
+    }
+    return {
+      ...(base as TaskTemplate),
+      version,
+      history: [revision, ...(prev?.history ?? [])].slice(0, 50), // 최근 50건 보관
+      updatedAt: revision.at,
+    }
+  }
   const seedToday = () => todayForSeed ?? format(new Date(), 'yyyy-MM-dd')
 
   let initial: AppData
@@ -445,7 +521,7 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
               endDate: c.endDate || input.endDate,
               estimatedHours: shares[k],
               progress: 0,
-              checklist: [],
+              checklist: (c.checklist ?? []).map((i2) => ({ id: newId(), text: i2.text, done: false })),
               customFields: input.customFields,
             })
           })
@@ -549,7 +625,7 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
 
       completeTask(taskId, actualHours) {
         const before = get().data.tasks.find((x) => x.id === taskId)
-        if (!before) return { canRefineTemplate: false }
+        if (!before) return { canRefineTemplate: false, allDone: false, templatable: false, childCount: 0 }
         mapTask(taskId, (t) => ({
           ...t,
           status: 'DONE',
@@ -557,21 +633,41 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
           actualHours: actualHours ?? t.actualHours,
           checklist: t.checklist.map((c) => ({ ...c, done: true })),
         }))
-        const d = get().data
+        let d = get().data
         const topId = before.parentTaskId ?? before.id
-        const top = d.tasks.find((x) => x.id === topId)
-        if (!top) return { canRefineTemplate: false }
+        let top = d.tasks.find((x) => x.id === topId)
+        if (!top) return { canRefineTemplate: false, allDone: false, templatable: false, childCount: 0 }
         const siblings = d.tasks.filter((x) => x.parentTaskId === topId)
         const allDone = siblings.length === 0
           ? d.tasks.find((x) => x.id === topId)?.status === 'DONE'
           : siblings.every((s) => s.status === 'DONE')
+        // 하위가 모두 끝났으면 상위도 완료로 올린다 (실제 공수는 하위 합계)
+        if (allDone && siblings.length > 0 && top.status !== 'DONE') {
+          mapTask(topId, (t) => ({
+            ...t,
+            status: 'DONE',
+            progress: 100,
+            actualHours: siblings.reduce((s, c) => s + (c.actualHours ?? c.estimatedHours), 0),
+          }))
+          d = get().data
+          top = d.tasks.find((x) => x.id === topId) ?? top
+        }
         const canRefineTemplate = Boolean(
           top.templateId &&
           top.cycleType !== 'SINGLE' &&
           allDone &&
           d.templates.some((tp) => tp.id === top.templateId),
         )
-        return { canRefineTemplate }
+        return {
+          canRefineTemplate,
+          allDone,
+          topTaskId: topId,
+          topTitle: top.title,
+          fromTemplateId: top.templateId && d.templates.some((tp) => tp.id === top.templateId)
+            ? top.templateId : undefined,
+          templatable: top.cycleType !== 'SINGLE',
+          childCount: siblings.length,
+        }
       },
 
       refineTemplateFrom(taskId) {
@@ -583,10 +679,13 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         const tpl = d.templates.find((tp) => tp.id === top?.templateId)
         if (!top || !tpl) return
         const children = d.tasks.filter((x) => x.parentTaskId === topId)
+        const refined = refineTemplate(tpl, top, children, nowISO())
+        const changes = diffTemplate(tpl, refined)
+        if (changes.length === 1 && changes[0] === '변경 없음') return
+        const versioned = withRevision(d, refined, tpl, 'REFINED_FROM_TASK', changes, top.id)
         commit({
           ...d,
-          templates: d.templates.map((tp) =>
-            tp.id === tpl.id ? refineTemplate(tpl, top, children, nowISO()) : tp),
+          templates: d.templates.map((tp) => (tp.id === tpl.id ? versioned : tp)),
         })
       },
 
@@ -651,19 +750,87 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         const d = get().data
         if (!d.currentPartId) return
         const existing = tpl.id ? d.templates.find((t) => t.id === tpl.id) : undefined
-        const full: TaskTemplate = {
-          ...(existing ?? { id: newId(), partId: d.currentPartId }),
-          ...tpl,
-          id: existing?.id ?? tpl.id ?? newId(),
-          partId: existing?.partId ?? d.currentPartId,
-          updatedAt: nowISO(),
-        }
+        const changes = diffTemplate(existing, tpl)
+        // 내용이 그대로면 새 버전을 만들지 않는다
+        if (existing && changes.length === 1 && changes[0] === '변경 없음') return
+        const full = withRevision(
+          d,
+          { ...(existing ?? {}), ...tpl, id: existing?.id ?? tpl.id ?? newId(), partId: existing?.partId ?? d.currentPartId },
+          existing,
+          existing ? 'EDITED' : 'CREATED',
+          changes,
+        )
         commit({
           ...d,
           templates: existing
             ? d.templates.map((t) => (t.id === full.id ? full : t))
             : [...d.templates, full],
         })
+      },
+
+      // TASK(하위 포함) → 템플릿. 출처 템플릿이 있으면 그 템플릿의 새 버전으로 반영한다.
+      saveTemplateFromTask(taskId, opts) {
+        const d = get().data
+        if (!d.currentPartId) return { ok: false, error: '파트를 먼저 선택하세요.' }
+        const task = d.tasks.find((t) => t.id === taskId)
+        if (!task) return { ok: false, error: 'TASK를 찾을 수 없습니다.' }
+        const top = task.parentTaskId ? d.tasks.find((t) => t.id === task.parentTaskId) : task
+        if (!top) return { ok: false, error: '상위 TASK를 찾을 수 없습니다.' }
+        if (top.cycleType === 'SINGLE') {
+          return { ok: false, error: '단일 업무는 템플릿으로 등록할 수 없습니다. 주기를 지정하세요.' }
+        }
+        const kids = d.tasks.filter((t) => t.parentTaskId === top.id)
+        const children: TemplateChild[] = kids.map((c) => ({
+          title: c.title,
+          description: c.description,
+          prerequisites: c.prerequisites,
+          estimatedHours: c.actualHours ?? c.estimatedHours,
+          checklist: c.checklist.map((i) => ({ text: i.text })),
+          defaultAssigneeId: c.assigneeId,
+        }))
+        const draft: TemplateDraft = {
+          cycleType: top.cycleType as Exclude<CycleType, 'SINGLE'>,
+          title: opts?.title?.trim() || top.title,
+          description: top.description,
+          prerequisites: top.prerequisites,
+          estimatedHours: children.length > 0
+            ? children.reduce((s, c) => s + c.estimatedHours, 0)
+            : (top.actualHours ?? top.estimatedHours),
+          checklist: children.length > 0 ? [] : top.checklist.map((i) => ({ text: i.text })),
+          children,
+          defaultAssigneeId: top.assigneeId,
+        }
+        const source = !opts?.asNew && top.templateId
+          ? d.templates.find((t) => t.id === top.templateId)
+          : undefined
+        const changes = diffTemplate(source, draft)
+        if (source && changes.length === 1 && changes[0] === '변경 없음') {
+          return { ok: true, templateId: source.id, version: source.version, created: false }
+        }
+        const full = withRevision(
+          d,
+          {
+            ...(source ?? {}),
+            ...draft,
+            id: source?.id ?? newId(),
+            partId: source?.partId ?? d.currentPartId,
+            lastGeneratedPeriodKey: source?.lastGeneratedPeriodKey,
+          },
+          source,
+          source ? 'REFINED_FROM_TASK' : 'IMPORTED_FROM_TASK',
+          changes,
+          top.id,
+        )
+        commit({
+          ...d,
+          templates: source
+            ? d.templates.map((t) => (t.id === full.id ? full : t))
+            : [...d.templates, full],
+          // 새로 만든 템플릿이면 TASK에 출처를 연결해 다음 완료 때 갱신으로 이어지게 한다
+          tasks: source ? d.tasks : d.tasks.map((t) =>
+            t.id === top.id || t.parentTaskId === top.id ? { ...t, templateId: full.id } : t),
+        })
+        return { ok: true, templateId: full.id, version: full.version, created: !source }
       },
 
       deleteTemplate(id) {
