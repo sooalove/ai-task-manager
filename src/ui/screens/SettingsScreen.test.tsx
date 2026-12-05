@@ -1,0 +1,72 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { makeSeed } from '../../data/seed'
+import { useAppStore } from '../../store/useAppStore'
+import { SettingsScreen } from './SettingsScreen'
+
+function loginAs(name: string) {
+  const d = useAppStore.getState().data
+  const m = d.members.find((x) => x.name === name)!
+  useAppStore.setState({
+    data: { ...d, loggedInMemberId: m.id, currentMemberId: m.id, currentPartId: m.partId },
+  })
+  return m
+}
+
+describe('SettingsScreen 로그인 연동', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => cleanup())
+
+  it('내 비밀번호를 설정할 수 있다', async () => {
+    const me = loginAs('박대리')
+    render(<SettingsScreen />)
+    fireEvent.change(screen.getByLabelText(/새 비밀번호/), { target: { value: '1234' } })
+    fireEvent.click(screen.getByText('비밀번호 설정'))
+    await waitFor(() => {
+      const m = useAppStore.getState().data.members.find((x) => x.id === me.id)!
+      expect(m.passwordHash).toBeDefined()
+    })
+  })
+
+  it('본인 행에는 제거 버튼이 없다', () => {
+    loginAs('박대리')
+    render(<SettingsScreen />)
+    const rows = screen.getAllByText(/^👤/)
+    expect(rows.length).toBeGreaterThan(1)
+    const removeButtons = screen.getAllByText('제거')
+    // 데이터파트 구성원 3명 중 본인 제외 2명만 제거 가능
+    expect(removeButtons).toHaveLength(2)
+  })
+
+  it('파트장은 비밀번호 설정된 구성원을 초기화할 수 있다', async () => {
+    loginAs('김파트장')
+    const d = useAppStore.getState().data
+    const park = d.members.find((m) => m.name === '박대리')!
+    useAppStore.setState({
+      data: {
+        ...d,
+        members: d.members.map((m) => (m.id === park.id ? { ...m, passwordHash: 'abc' } : m)),
+      },
+    })
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByText('비밀번호 초기화'))
+    await waitFor(() => {
+      const m = useAppStore.getState().data.members.find((x) => x.id === park.id)!
+      expect(m.passwordHash).toBeUndefined()
+    })
+  })
+
+  it('새 파트는 파트장 이름과 함께 만든다', () => {
+    loginAs('김파트장')
+    render(<SettingsScreen />)
+    fireEvent.change(screen.getByPlaceholderText('새 파트 이름'), { target: { value: '신설파트' } })
+    fireEvent.change(screen.getByPlaceholderText('파트장 이름'), { target: { value: '신임장' } })
+    fireEvent.click(screen.getByText('파트 추가'))
+    const d = useAppStore.getState().data
+    const part = d.parts.find((p) => p.name === '신설파트')
+    expect(part).toBeDefined()
+    expect(d.members.find((m) => m.partId === part!.id)).toMatchObject({ name: '신임장', role: 'LEADER' })
+  })
+})

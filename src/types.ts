@@ -19,6 +19,7 @@ export interface Member {
   partId: ID
   name: string
   role: 'LEADER' | 'MEMBER'
+  passwordHash?: string // 간이 로그인용 SHA-256 (보안 아님 — 실수 방지 수준)
 }
 
 export interface ChecklistItem {

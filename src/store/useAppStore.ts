@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import type { AppData, Repository } from '../data/repository'
 import { CorruptDataError, defaultSettings, emptyData } from '../data/repository'
 import { exportJson, importJson, LocalStorageRepository } from '../data/localStorageRepository'
+import { hashPassword } from '../data/auth'
 import { makeSeed } from '../data/seed'
 import { leafProgress } from '../domain/progress'
 import { instantiateTemplate, nextPeriod, refineTemplate, type Period } from '../domain/recurrence'
@@ -66,10 +67,13 @@ export interface AppStore {
   data: AppData
   loadError: boolean
   resetData(): void
-  addPart(name: string): ID
+  addPart(name: string, leaderName: string): ID
   renamePart(id: ID, name: string): void
   switchPart(id: ID): void
   switchMember(id: ID | undefined): void
+  login(memberId: ID, password?: string): Promise<ActionResult>
+  logout(): void
+  setPassword(memberId: ID, password: string | null): Promise<void>
   addMember(name: string, role: Member['role']): void
   removeMember(id: ID): void
   updateSettings(patch: Partial<PartSettings>): void
@@ -131,15 +135,14 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         commit(makeSeed(seedToday()))
       },
 
-      addPart(name) {
+      addPart(name, leaderName) {
         const id = newId()
         const d = get().data
         commit({
           ...d,
           parts: [...d.parts, { id, name, createdAt: nowISO() }],
+          members: [...d.members, { id: newId(), partId: id, name: leaderName, role: 'LEADER' }],
           settings: [...d.settings, defaultSettings(id)],
-          currentPartId: id,
-          currentMemberId: undefined,
         })
         return id
       },
@@ -159,6 +162,37 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
         commit({ ...get().data, currentMemberId: id })
       },
 
+      async login(memberId, password) {
+        const d = get().data
+        const member = d.members.find((m) => m.id === memberId)
+        if (!member) return { ok: false, error: '구성원을 찾을 수 없습니다.' }
+        if (member.passwordHash) {
+          if (!password || (await hashPassword(password)) !== member.passwordHash) {
+            return { ok: false, error: '비밀번호가 올바르지 않습니다.' }
+          }
+        }
+        commit({
+          ...get().data,
+          loggedInMemberId: member.id,
+          currentPartId: member.partId,
+          currentMemberId: member.id,
+        })
+        return { ok: true }
+      },
+
+      logout() {
+        commit({ ...get().data, loggedInMemberId: undefined })
+      },
+
+      async setPassword(memberId, password) {
+        const passwordHash = password === null ? undefined : await hashPassword(password)
+        const d = get().data
+        commit({
+          ...d,
+          members: d.members.map((m) => (m.id === memberId ? { ...m, passwordHash } : m)),
+        })
+      },
+
       addMember(name, role) {
         const d = get().data
         if (!d.currentPartId) return
@@ -170,6 +204,7 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
 
       removeMember(id) {
         const d = get().data
+        if (id === d.loggedInMemberId) return // 로그인한 본인은 제거 불가
         commit({
           ...d,
           members: d.members.filter((m) => m.id !== id),

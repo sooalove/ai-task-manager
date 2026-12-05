@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { partData, useAppStore } from './store/useAppStore'
+import { useAppStore } from './store/useAppStore'
+import { LoginScreen } from './ui/LoginScreen'
 import { MyDashboard } from './ui/screens/MyDashboard'
 import { PartOverview } from './ui/screens/PartOverview'
 import { TemplatesScreen } from './ui/screens/TemplatesScreen'
@@ -17,7 +18,11 @@ export default function App() {
   const store = useAppStore()
   const { data, loadError } = store
   const [screen, setScreen] = useState<Screen>('my')
-  const { members } = partData(data)
+
+  const me = data.members.find((m) => m.id === data.loggedInMemberId)
+  const myPart = data.parts.find((p) => p.id === me?.partId)
+
+  if (!me) return <LoginScreen />
 
   return (
     <div className="min-h-screen bg-gray-50 text-gray-900">
@@ -36,30 +41,17 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-2 text-sm">
-          <select
-            value={data.currentPartId ?? ''}
-            onChange={(e) => store.switchPart(e.target.value)}
-            className="rounded border px-2 py-1"
-            aria-label="파트 선택"
+        <div className="ml-auto flex items-center gap-3 text-sm">
+          <span className="text-gray-600">
+            {myPart?.name} · 👤 {me.name}
+            {me.role === 'LEADER' ? ' (파트장)' : ''}
+          </span>
+          <button
+            className="rounded border px-2 py-1 hover:bg-gray-100"
+            onClick={() => store.logout()}
           >
-            {data.parts.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
-          <select
-            value={data.currentMemberId ?? ''}
-            onChange={(e) => store.switchMember(e.target.value || undefined)}
-            className="rounded border px-2 py-1"
-            aria-label="현재 사용자 선택"
-          >
-            <option value="">사용자 선택</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}{m.role === 'LEADER' ? ' (파트장)' : ''}
-              </option>
-            ))}
-          </select>
+            로그아웃
+          </button>
         </div>
       </header>
       {loadError && (

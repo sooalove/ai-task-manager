@@ -37,11 +37,15 @@ export function SettingsScreen() {
   const store = useAppStore()
   const { part, members, settings } = partData(store.data)
   const [newPartName, setNewPartName] = useState('')
+  const [newLeaderName, setNewLeaderName] = useState('')
+  const [myPassword, setMyPassword] = useState('')
   const [newMemberName, setNewMemberName] = useState('')
   const [newMemberRole, setNewMemberRole] = useState<'LEADER' | 'MEMBER'>('MEMBER')
   const [newHoliday, setNewHoliday] = useState('')
   const [importText, setImportText] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
+
+  const me = store.data.members.find((m) => m.id === store.data.loggedInMemberId)
 
   if (!part) return <p className="text-sm text-gray-500">파트가 없습니다. 아래에서 새 파트를 만드세요.</p>
 
@@ -69,22 +73,41 @@ export function SettingsScreen() {
         <div className="flex gap-2 text-sm">
           <input className="flex-1 rounded border px-2 py-1" placeholder="새 파트 이름"
             value={newPartName} onChange={(e) => setNewPartName(e.target.value)} />
+          <input className="w-28 rounded border px-2 py-1" placeholder="파트장 이름"
+            value={newLeaderName} onChange={(e) => setNewLeaderName(e.target.value)} />
           <button className="rounded border px-2 py-1 hover:bg-gray-100"
-            onClick={() => { if (newPartName.trim()) { store.addPart(newPartName.trim()); setNewPartName('') } }}>
+            onClick={() => {
+              if (newPartName.trim() && newLeaderName.trim()) {
+                store.addPart(newPartName.trim(), newLeaderName.trim())
+                setNewPartName('')
+                setNewLeaderName('')
+                setNotice('파트를 만들었습니다. 로그아웃 후 새 파트장으로 로그인할 수 있습니다.')
+              } else {
+                setNotice('새 파트 이름과 파트장 이름을 모두 입력하세요.')
+              }
+            }}>
             파트 추가
           </button>
         </div>
         <hr />
         {members.map((m) => (
           <div key={m.id} className="flex items-center gap-2 text-sm">
-            <span className="flex-1">👤 {m.name}</span>
-            <span className="text-xs text-gray-500">{m.role === 'LEADER' ? '파트장' : '파트원'}</span>
-            <button className="text-xs text-red-600 hover:underline"
-              onClick={() => {
-                if (window.confirm(`${m.name}을(를) 제거할까요? 담당 TASK는 미배정으로 바뀝니다.`)) {
-                  store.removeMember(m.id)
-                }
-              }}>제거</button>
+            <span className="flex-1">👤 {m.name}{m.id === me?.id ? ' (나)' : ''}</span>
+            <span className="text-xs text-gray-500">
+              {m.role === 'LEADER' ? '파트장' : '파트원'}{m.passwordHash ? ' · 🔒' : ''}
+            </span>
+            {me?.role === 'LEADER' && m.id !== me.id && m.passwordHash && (
+              <button className="text-xs text-blue-700 hover:underline"
+                onClick={() => { void store.setPassword(m.id, null) }}>비밀번호 초기화</button>
+            )}
+            {m.id !== me?.id && (
+              <button className="text-xs text-red-600 hover:underline"
+                onClick={() => {
+                  if (window.confirm(`${m.name}을(를) 제거할까요? 담당 TASK는 미배정으로 바뀝니다.`)) {
+                    store.removeMember(m.id)
+                  }
+                }}>제거</button>
+            )}
           </div>
         ))}
         <div className="flex gap-2 text-sm">
@@ -100,6 +123,35 @@ export function SettingsScreen() {
             추가
           </button>
         </div>
+      </Section>
+
+      <Section title="내 비밀번호">
+        <p className="text-xs text-gray-500">
+          로그인 시 사용할 비밀번호입니다. 이 브라우저에만 저장되는 간이 보호 장치입니다.
+          {me?.passwordHash ? ' (현재 설정됨 🔒)' : ' (현재 미설정)'}
+        </p>
+        <label className="flex items-center justify-between gap-2 text-sm">
+          새 비밀번호
+          <input type="password" className="w-40 rounded border px-2 py-1"
+            value={myPassword} onChange={(e) => setMyPassword(e.target.value)} />
+        </label>
+        <div className="flex gap-2">
+          <button className="rounded border px-2 py-1 text-sm hover:bg-gray-100"
+            onClick={() => {
+              if (!me || !myPassword.trim()) { setNotice('비밀번호를 입력하세요.'); return }
+              void store.setPassword(me.id, myPassword).then(() => {
+                setMyPassword('')
+                setNotice('비밀번호를 설정했습니다.')
+              })
+            }}>비밀번호 설정</button>
+          {me?.passwordHash && (
+            <button className="rounded border border-red-300 px-2 py-1 text-sm text-red-600 hover:bg-red-50"
+              onClick={() => { void store.setPassword(me.id, null).then(() => setNotice('비밀번호를 제거했습니다.')) }}>
+              비밀번호 제거
+            </button>
+          )}
+        </div>
+        {notice && <p className="text-xs text-blue-700">{notice}</p>}
       </Section>
 
       <Section title="근무 기준">

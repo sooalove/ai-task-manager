@@ -192,7 +192,7 @@ describe('useAppStore', () => {
     expect(store.getState().loadError).toBe(true)
     expect(store.getState().data.parts.length).toBe(0)
     // addPart 시 save 되지 않음
-    store.getState().addPart('테스트 파트')
+    store.getState().addPart('테스트 파트', '테스터')
     expect(repo.saves).toBe(0)
     // importData로 정상 복구
     const normalStore = createAppStore(new MemoryRepo(), TODAY)
@@ -201,7 +201,7 @@ describe('useAppStore', () => {
     expect(importRes).toMatchObject({ ok: true })
     expect(store.getState().loadError).toBe(false)
     // 이후 addPart는 save됨
-    store.getState().addPart('테스트 파트 2')
+    store.getState().addPart('테스트 파트 2', '테스터')
     expect(repo.saves).toBeGreaterThan(0)
   })
 
@@ -229,5 +229,60 @@ describe('useAppStore', () => {
     const cleared = store.getState().data.tasks.find((t) => t.id === r1.id)!
     expect(cleared.description).toBeUndefined()
     expect(cleared.prerequisites).toBeUndefined()
+  })
+})
+
+describe('로그인', () => {
+  it('비밀번호 미설정 구성원은 바로 로그인된다', async () => {
+    const { store } = freshStore()
+    const park = store.getState().data.members.find((m) => m.name === '박대리')!
+    const r = await store.getState().login(park.id)
+    expect(r).toMatchObject({ ok: true })
+    const d = store.getState().data
+    expect(d.loggedInMemberId).toBe(park.id)
+    expect(d.currentMemberId).toBe(park.id)
+    expect(d.currentPartId).toBe(park.partId)
+  })
+
+  it('비밀번호 설정 후: 비번 없음/오답은 거부, 정답은 로그인', async () => {
+    const { store } = freshStore()
+    const park = store.getState().data.members.find((m) => m.name === '박대리')!
+    await store.getState().setPassword(park.id, '1234')
+    expect(await store.getState().login(park.id)).toMatchObject({ ok: false })
+    expect(await store.getState().login(park.id, '9999')).toMatchObject({ ok: false })
+    expect(await store.getState().login(park.id, '1234')).toMatchObject({ ok: true })
+  })
+
+  it('setPassword(null)로 초기화하면 비밀번호 없이 로그인된다', async () => {
+    const { store } = freshStore()
+    const park = store.getState().data.members.find((m) => m.name === '박대리')!
+    await store.getState().setPassword(park.id, '1234')
+    await store.getState().setPassword(park.id, null)
+    expect(await store.getState().login(park.id)).toMatchObject({ ok: true })
+  })
+
+  it('logout은 로그인 상태만 해제한다', async () => {
+    const { store } = freshStore()
+    const park = store.getState().data.members.find((m) => m.name === '박대리')!
+    await store.getState().login(park.id)
+    store.getState().logout()
+    expect(store.getState().data.loggedInMemberId).toBeUndefined()
+  })
+
+  it('로그인한 본인은 removeMember로 제거되지 않는다', async () => {
+    const { store } = freshStore()
+    const park = store.getState().data.members.find((m) => m.name === '박대리')!
+    await store.getState().login(park.id)
+    store.getState().removeMember(park.id)
+    expect(store.getState().data.members.some((m) => m.id === park.id)).toBe(true)
+  })
+
+  it('addPart는 파트장과 함께 생성하고 현재 파트를 바꾸지 않는다', () => {
+    const { store } = freshStore()
+    const before = store.getState().data.currentPartId
+    const id = store.getState().addPart('신규파트', '신규장')
+    const d = store.getState().data
+    expect(d.currentPartId).toBe(before)
+    expect(d.members.find((m) => m.partId === id)).toMatchObject({ name: '신규장', role: 'LEADER' })
   })
 })

@@ -15,6 +15,7 @@ export interface AppData {
   settings: PartSettings[]
   currentPartId?: ID
   currentMemberId?: ID
+  loggedInMemberId?: ID
 }
 
 export function defaultSettings(partId: ID): PartSettings {
