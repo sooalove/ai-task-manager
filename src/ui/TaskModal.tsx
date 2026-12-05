@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { addDays } from 'date-fns'
 import type { ChecklistItem, CycleType, ID } from '../types'
 import { CYCLE_TYPES } from '../types'
-import { countWorkingDays, toDate, toISO, weekDatesOf } from '../domain/dates'
+import { countWorkingDays, nextWorkingDayOnOrAfter, toDate, toISO, weekDatesOf, weekendAdjustedAnchor } from '../domain/dates'
 import { buildTaskViews } from '../domain/progress'
 import { partData, useAppStore, type TaskInput } from '../store/useAppStore'
 import { Badge } from './components/Badge'
@@ -48,8 +48,10 @@ function TaskModalInner({ state, onClose, onSwitch }: {
       : prefill ? (prefill.assigneeId ?? '') // 복제: 원본의 미배정 상태 보존
         : (parentTask?.assigneeId ?? store.data.loggedInMemberId ?? store.data.currentMemberId ?? ''),
   )
-  const [startDate, setStartDate] = useState(editing?.startDate ?? prefill?.startDate ?? todayISO())
-  const [endDate, setEndDate] = useState(editing?.endDate ?? prefill?.endDate ?? todayISO())
+  // 기본 날짜: 오늘이 비영업일(주말·공휴일)이면 다음 영업일
+  const defaultDate = nextWorkingDayOnOrAfter(todayISO(), settings)
+  const [startDate, setStartDate] = useState(editing?.startDate ?? prefill?.startDate ?? defaultDate)
+  const [endDate, setEndDate] = useState(editing?.endDate ?? prefill?.endDate ?? defaultDate)
   const [estimatedHours, setEstimatedHours] = useState(editing?.estimatedHours ?? prefill?.estimatedHours ?? 1)
   const [progress, setProgress] = useState(editing?.progress ?? prefill?.progress ?? 0)
   const [checklist, setChecklist] = useState<ChecklistItem[]>(editing?.checklist ?? prefill?.checklist ?? [])
@@ -66,12 +68,14 @@ function TaskModalInner({ state, onClose, onSwitch }: {
     setStartDate(s)
     setEndDate(e)
   }
+  // 주말에는 '이번 주' = 다가오는 주 (주간 그리드와 동일 기준)
+  const weekAnchor = weekendAdjustedAnchor(todayISO())
   const presetThisWeek = () => {
-    const w = weekDatesOf(todayISO())
+    const w = weekDatesOf(weekAnchor)
     setRange(w[0], w[4])
   }
   const presetNextWeek = () => {
-    const w = weekDatesOf(toISO(addDays(toDate(todayISO()), 7)))
+    const w = weekDatesOf(toISO(addDays(toDate(weekAnchor), 7)))
     setRange(w[0], w[4])
   }
   const nudgeHours = (dir: 1 | -1) => {
@@ -224,7 +228,7 @@ function TaskModalInner({ state, onClose, onSwitch }: {
             <div className="flex items-center gap-1 text-xs text-gray-500">
               기간 프리셋:
               <button type="button" className="rounded border px-1.5 py-0.5 hover:bg-gray-100"
-                onClick={() => setRange(todayISO(), todayISO())}>오늘</button>
+                onClick={() => setRange(defaultDate, defaultDate)}>오늘</button>
               <button type="button" className="rounded border px-1.5 py-0.5 hover:bg-gray-100"
                 onClick={presetThisWeek}>이번 주</button>
               <button type="button" className="rounded border px-1.5 py-0.5 hover:bg-gray-100"

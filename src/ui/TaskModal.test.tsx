@@ -1,6 +1,6 @@
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { useState } from 'react'
-import { weekDatesOf } from '../domain/dates'
+import { weekDatesOf, weekendAdjustedAnchor } from '../domain/dates'
 import { todayISO } from './format'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from '../data/seed'
@@ -229,7 +229,7 @@ describe('TaskModal 편의성', () => {
   it('기간 프리셋: 이번 주를 누르면 월~금으로 설정된다', () => {
     render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
     fireEvent.click(screen.getByText('이번 주'))
-    const week = weekDatesOf(todayISO())
+    const week = weekDatesOf(weekendAdjustedAnchor(todayISO()))
     expect(screen.getByLabelText(/시작일/)).toHaveValue(week[0])
     expect(screen.getByLabelText(/마감일/)).toHaveValue(week[4])
   })
@@ -270,5 +270,43 @@ describe('TaskModal 편의성', () => {
     expect(screen.getByLabelText(/^제목/)).toHaveValue('BI/DW 데이터 추출')
     expect(screen.getByLabelText(/예상 공수/)).toHaveValue(4)
     expect(screen.getByText('추출 쿼리 실행')).toBeInTheDocument()
+  })
+})
+
+describe('주말 기본값 보정', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-05T10:00:00')) // 토요일
+    useAppStore.setState({ data: makeSeed('2026-12-07'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('주말에는 새 TASK 기본 날짜가 다음 영업일이다', () => {
+    loginAs('최사원')
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    expect(screen.getByLabelText(/시작일/)).toHaveValue('2026-12-07')
+    expect(screen.getByLabelText(/마감일/)).toHaveValue('2026-12-07')
+  })
+
+  it('주말 기본값 그대로 저장해도 영업일 0일 confirm이 뜨지 않는다', () => {
+    loginAs('최사원')
+    const confirmSpy = vi.spyOn(window, 'confirm')
+    const before = useAppStore.getState().data.tasks.length
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: '주말 등록' } })
+    fireEvent.click(screen.getByText('저장'))
+    expect(confirmSpy).not.toHaveBeenCalled()
+    expect(useAppStore.getState().data.tasks.length).toBe(before + 1)
+  })
+
+  it('주말의 이번 주 프리셋은 다가오는 주(월~금)로 설정된다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.click(screen.getByText('이번 주'))
+    expect(screen.getByLabelText(/시작일/)).toHaveValue('2026-12-07')
+    expect(screen.getByLabelText(/마감일/)).toHaveValue('2026-12-11')
   })
 })

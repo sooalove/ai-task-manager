@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   countWorkingDays, datesInRange, isWorkingDay, maxISO, minISO,
-  weekDatesOf, workingDaysInRange, type WorkCalendar,
+  nextWorkingDayOnOrAfter, weekDatesOf, weekendAdjustedAnchor,
+  workingDaysInRange, type WorkCalendar,
 } from './dates'
 
 const CAL: WorkCalendar = { workingWeekdays: [1, 2, 3, 4, 5], holidays: [] }
@@ -36,5 +37,25 @@ describe('dates', () => {
     expect(week[0]).toBe('2026-12-07') // 월
     expect(week[4]).toBe('2026-12-11') // 금
     expect(week).toHaveLength(7)
+  })
+})
+
+describe('주말/영업일 보정', () => {
+  const CAL2: WorkCalendar = { workingWeekdays: [1, 2, 3, 4, 5], holidays: [] }
+
+  it('nextWorkingDayOnOrAfter: 영업일은 그대로, 주말은 다음 월요일', () => {
+    expect(nextWorkingDayOnOrAfter('2026-12-04', CAL2)).toBe('2026-12-04') // 금
+    expect(nextWorkingDayOnOrAfter('2026-12-05', CAL2)).toBe('2026-12-07') // 토 → 월
+    expect(nextWorkingDayOnOrAfter('2026-12-06', CAL2)).toBe('2026-12-07') // 일 → 월
+  })
+
+  it('nextWorkingDayOnOrAfter: 공휴일을 건너뛴다', () => {
+    expect(nextWorkingDayOnOrAfter('2026-12-07', { ...CAL2, holidays: ['2026-12-07'] })).toBe('2026-12-08')
+  })
+
+  it('weekendAdjustedAnchor: 토/일이면 다음 월요일, 평일은 그대로', () => {
+    expect(weekendAdjustedAnchor('2026-12-05')).toBe('2026-12-07') // 토
+    expect(weekendAdjustedAnchor('2026-12-06')).toBe('2026-12-07') // 일
+    expect(weekendAdjustedAnchor('2026-12-09')).toBe('2026-12-09') // 수
   })
 })

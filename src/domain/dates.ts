@@ -34,3 +34,17 @@ export function weekDatesOf(iso: string): string[] {
   const monday = addDays(d, -((d.getDay() + 6) % 7))
   return Array.from({ length: 7 }, (_, i) => toISO(addDays(monday, i)))
 }
+
+export function nextWorkingDayOnOrAfter(iso: string, cal: WorkCalendar): string {
+  let d = toDate(iso)
+  for (let i = 0; i < 366 && !isWorkingDay(toISO(d), cal); i++) d = addDays(d, 1)
+  return toISO(d)
+}
+
+// 표시용 주간 그리드(월~금)가 기준: 토/일이면 다가오는 주 월요일을 앵커로
+export function weekendAdjustedAnchor(iso: string): string {
+  const day = toDate(iso).getDay()
+  if (day === 6) return toISO(addDays(toDate(iso), 2))
+  if (day === 0) return toISO(addDays(toDate(iso), 1))
+  return iso
+}

@@ -1,5 +1,5 @@
 import { render, screen, cleanup } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from '../../data/seed'
 import { useAppStore } from '../../store/useAppStore'
 import { MyDashboard } from './MyDashboard'
@@ -29,5 +29,20 @@ describe('MyDashboard', () => {
     useAppStore.setState({ data: { ...d, currentMemberId: undefined } })
     render(<MyDashboard />)
     expect(screen.getByText(/사용자를 선택/)).toBeInTheDocument()
+  })
+})
+
+describe('주말 주간 뷰', () => {
+  it('토요일에는 다가오는 주(월~금)를 보여준다', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-05T10:00:00')) // 토
+    try {
+      useAppStore.setState({ data: makeSeed('2026-12-07'), loadError: false })
+      render(<MyDashboard />)
+      expect(screen.getByText('2026-12-07 ~ 2026-12-11')).toBeInTheDocument()
+    } finally {
+      cleanup()
+      vi.useRealTimers()
+    }
   })
 })
