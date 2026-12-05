@@ -759,7 +759,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             </div>
           </div>
         )}
-        <div className="sticky bottom-0 -mx-5 -mb-4 flex items-center justify-between border-t border-line bg-surface px-5 py-3">
+        <div className="sticky bottom-0 -mx-5 -mb-4 flex items-center justify-between gap-3 border-t border-line bg-surface px-5 py-3">
           <div className="flex gap-2">
             {editing && (
               <button className="btn btn-danger" onClick={remove}>삭제</button>
@@ -768,12 +768,13 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
               <button className="btn btn-ghost" onClick={duplicate}>복제</button>
             )}
           </div>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
+            <span className="hidden text-[11px] text-ink-faint sm:inline">Ctrl/⌘+Enter 저장 · Esc 닫기</span>
             <button className="btn btn-ghost" onClick={onClose}>취소</button>
             <button className="btn btn-primary" onClick={save} title="Ctrl+Enter">저장</button>
           </div>
         </div>
-        <p className="-mb-1 text-right text-[11px] text-ink-faint">Ctrl/⌘+Enter 저장 · Esc 닫기</p>
+
       </div>
     </Modal>
   )
