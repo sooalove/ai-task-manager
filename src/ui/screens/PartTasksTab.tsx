@@ -8,9 +8,13 @@ import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
 import { TaskBar } from '../components/TaskBar'
 import { PeriodBar } from '../components/PeriodBar'
+import { TimelineHeader, TodayOverlay, timelineVars } from '../components/TimelineGrid'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, STATUS_LABEL, todayISO } from '../format'
 import { usePeriod } from '../usePeriod'
+
+// 제목 열 폭: TASK 제목·배지·담당자가 들어가므로 다른 화면보다 넉넉히
+const LABEL_W = 'clamp(220px, 26vw, 440px)'
 
 export function PartTasksTab() {
   const store = useAppStore()
@@ -62,10 +66,10 @@ export function PartTasksTab() {
     return null
   }
 
-  // 한 줄 레이아웃: 좌측 정보 열 + 우측 주간 바
+  // 한 줄 = 공통 열 체계의 tl-row: 제목 열(1열) + 날짜 열에 자리잡는 바
   const row = (v: TaskView, depth: number, index?: number, total?: number) => (
-    <div key={v.task.id} className="flex items-center gap-3 border-b border-line py-1.5 last:border-b-0">
-      <div className="flex w-[clamp(220px,26vw,440px)] min-w-0 shrink-0 items-center gap-2 text-sm" style={{ paddingLeft: depth * 20 }}>
+    <div key={v.task.id} className="tl-row border-b border-line last:border-b-0">
+      <div className="sticky left-0 z-10 flex min-w-0 items-center gap-2 bg-surface py-1.5 pr-3 text-sm" style={{ paddingLeft: 14 + depth * 20 }}>
         {depth === 0 ? (
           v.isParent ? (
             <button className="btn-quiet w-5 shrink-0 rounded text-[10px] text-ink-faint" onClick={() => toggle(v.task.id)}>
@@ -99,10 +103,8 @@ export function PartTasksTab() {
             onClick={() => setCompleting(v.task.id)}>완료</button>
         )}
       </div>
-      <div className="min-w-0 flex-1">
-        <TaskBar view={v} days={pd.days} todayISO={today} settings={settings}
-          onClick={() => setModal({ mode: 'edit', taskId: v.task.id })} />
-      </div>
+      <TaskBar view={v} days={pd.days} todayISO={today} settings={settings}
+        onClick={() => setModal({ mode: 'edit', taskId: v.task.id })} />
     </div>
   )
 
@@ -144,17 +146,21 @@ export function PartTasksTab() {
         <button className="btn btn-primary ml-auto"
           onClick={() => setModal({ mode: 'create' })}>+ 새 TASK 등록</button>
       </div>
-      <div className="ui-card flex flex-col p-4">
-        {views.length === 0 && <p className="py-8 text-center text-sm text-ink-faint">조건에 맞는 TASK가 없습니다.</p>}
-        {views.map((v) => (
-          <div key={v.task.id} className="contents">
-            {row(v, 0)}
-            {v.isParent && !collapsed.has(v.task.id) &&
-              v.children
-                .filter((c) => !hideDone || c.status !== 'DONE')
-                .map((c, i, arr) => row(c, 1, i, arr.length))}
-          </div>
-        ))}
+      <div className="ui-card overflow-x-auto">
+        <div className="relative" style={timelineVars(pd.days, pd.scale, LABEL_W)}>
+          <TodayOverlay days={pd.days} scale={pd.scale} today={today} />
+          <TimelineHeader days={pd.days} scale={pd.scale} today={today} label="TASK" />
+          {views.length === 0 && <p className="py-8 text-center text-sm text-ink-faint">조건에 맞는 TASK가 없습니다.</p>}
+          {views.map((v) => (
+            <div key={v.task.id} className="contents">
+              {row(v, 0)}
+              {v.isParent && !collapsed.has(v.task.id) &&
+                v.children
+                  .filter((c) => !hideDone || c.status !== 'DONE')
+                  .map((c, i, arr) => row(c, 1, i, arr.length))}
+            </div>
+          ))}
+        </div>
       </div>
       {modal && <TaskModal state={modal} onClose={() => setModal(null)} onSwitch={setModal} />}
       {completing && <CompleteDialog taskId={completing} onClose={() => setCompleting(null)} />}
