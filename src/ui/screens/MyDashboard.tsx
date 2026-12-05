@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from 'react'
+import { Fragment, useState, type DragEvent } from 'react'
 import { addDays, differenceInCalendarDays } from 'date-fns'
 import type { ID } from '../../types'
 import { toDate, toISO } from '../../domain/dates'
@@ -7,15 +7,17 @@ import { buildTaskViews, flattenViews, type TaskView } from '../../domain/progre
 import { fieldOptionLabel, headerFields } from '../../domain/customFields'
 import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
-import { PeriodBar, dayHead } from '../components/PeriodBar'
+import { barSpan } from '../ganttUtils'
+import { PeriodBar } from '../components/PeriodBar'
 import { ProgressBar } from '../components/ProgressBar'
 import { TaskBar } from '../components/TaskBar'
+import { TimelineHeader, TodayOverlay, barColStyle, timelineVars } from '../components/TimelineGrid'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, STATUS_LABEL, todayISO } from '../format'
-import { usePeriod, WEEKDAY_SHORT } from '../usePeriod'
+import { usePeriod } from '../usePeriod'
 
-// 제목 열: 화면 폭에 따라 자동 조절 (좁을 때 좁게, 넓을 때 넉넉히)
-const TITLE_COL = 'w-[clamp(120px,18vw,280px)]'
+// 제목 열 폭: 화면 폭에 따라 자동 조절 (좁을 때 좁게, 넓을 때 넉넉히)
+const LABEL_W = 'clamp(120px, 18vw, 280px)'
 
 function SummaryCard({ label, items, dot }: { label: string; items: TaskView[]; dot: string }) {
   const hours = items.reduce((s, v) => s + v.estimatedHours, 0)
@@ -120,35 +122,43 @@ export function MyDashboard() {
       return next
     })
 
-  const renderLeaf = (v: TaskView) => (
-    <div key={v.task.id}>
-      <div className="flex items-center gap-2">
-        <button
-          className={`${TITLE_COL} shrink-0 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
-            v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : 'text-ink'
-          }`}
-          onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
-        >
-          {headLabels(v).map((l) => (
-            <span key={l} className="mr-1 rounded bg-accent-soft px-1 py-0.5 text-[10px] font-semibold text-accent">{l}</span>
-          ))}
-          {v.task.title}
-        </button>
-        <div
-          className="min-w-0 flex-1"
-          data-testid={`bar-drag-${v.task.id}`}
-          draggable
-          onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.task.id); setDragging(true) }}
-          onDragEnd={() => { setDragging(false); setDropHover(null) }}
-        >
-          <TaskBar
-            view={v} days={pd.days} todayISO={today} settings={settings}
+  const renderLeaf = (v: TaskView, tick?: '├' | '└') => {
+    const sp = barSpan(v, pd.days)
+    return (
+    <Fragment key={v.task.id}>
+      <div className="tl-row">
+        <div className="sticky left-0 z-10 flex min-w-0 items-center bg-surface py-1 pr-2">
+          {tick && <span className="w-4 shrink-0 text-center text-xs leading-none text-ink-faint">{tick}</span>}
+          <button
+            className={`min-w-0 flex-1 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
+              v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : 'text-ink'
+            }`}
             onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
-          />
+          >
+            {headLabels(v).map((l) => (
+              <span key={l} className="mr-1 rounded bg-accent-soft px-1 py-0.5 text-[10px] font-semibold text-accent">{l}</span>
+            ))}
+            {v.task.title}
+          </button>
         </div>
+        {sp && (
+          <div
+            className="flex min-w-0 items-center py-0.5"
+            style={barColStyle(sp)}
+            data-testid={`bar-drag-${v.task.id}`}
+            draggable
+            onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.task.id); setDragging(true) }}
+            onDragEnd={() => { setDragging(false); setDropHover(null) }}
+          >
+            <TaskBar
+              fill view={v} days={pd.days} todayISO={today} settings={settings}
+              onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
+            />
+          </div>
+        )}
       </div>
       {expanded === v.task.id && (
-        <div className="animate-fade-in mb-2 flex flex-col gap-2.5 rounded-ctl border border-line bg-sunken p-3 text-sm">
+        <div className="animate-fade-in sticky left-0 mb-2 flex max-w-2xl flex-col gap-2.5 rounded-ctl border border-line bg-sunken p-3 text-sm">
           <div className="flex items-center gap-2.5">
             <span className="text-xs text-ink-soft">{v.startDate} ~ {v.endDate} · {STATUS_LABEL[v.status]}</span>
             <div className="w-32"><ProgressBar value={v.progress} /></div>
@@ -193,8 +203,9 @@ export function MyDashboard() {
           )}
         </div>
       )}
-    </div>
-  )
+    </Fragment>
+    )
+  }
 
   return (
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
@@ -239,48 +250,34 @@ export function MyDashboard() {
             onClick={() => setModal({ mode: 'create' })}
           >+ 새 TASK 등록</button>
         </div>
-        <div className="relative">
-          {dragging && (
-            <div className="absolute inset-0 z-10 grid" style={{ gridTemplateColumns: `repeat(${pd.days.length}, minmax(0, 1fr))` }}>
-              {pd.days.map((d) => (
-                <div
-                  key={d}
-                  data-testid={`drop-${d}`}
-                  onDragOver={(e) => { e.preventDefault(); setDropHover(d) }}
-                  onDragLeave={() => setDropHover(null)}
-                  onDrop={(e) => handleDrop(e, d)}
-                  className={`rounded-md border-2 border-dashed transition-colors ${
-                    dropHover === d ? 'border-accent bg-accent/10' : 'border-line'
-                  }`}
-                />
-              ))}
-            </div>
-          )}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 grid"
-            style={{ gridTemplateColumns: `repeat(${pd.days.length}, minmax(0, 1fr))` }}
-          >
-            {pd.days.map((d) => (
-              <div key={d} className={d === today ? 'rounded-md bg-doing/5' : ''} />
-            ))}
-          </div>
-          <div className="relative">
-            <div className="grid border-b border-line pb-1.5 text-center text-xs text-ink-faint"
-              style={{ gridTemplateColumns: `repeat(${pd.days.length}, minmax(0, 1fr))` }}>
-              {pd.days.map((d) => (
-                <div key={d} className={`truncate ${d === today ? 'font-bold text-doing' : ''}`}>
-                  {dayHead(pd.scale, d, WEEKDAY_SHORT)}
-                </div>
-              ))}
-            </div>
+        <div className="overflow-x-auto">
+          <div className="relative" style={timelineVars(pd.days, pd.scale, LABEL_W)}>
+            <TodayOverlay days={pd.days} scale={pd.scale} today={today} />
+            {dragging && (
+              <div className="tl-row absolute inset-0 z-30">
+                {pd.days.map((d, i) => (
+                  <div
+                    key={d}
+                    style={{ gridColumn: i + 2 }}
+                    data-testid={`drop-${d}`}
+                    onDragOver={(e) => { e.preventDefault(); setDropHover(d) }}
+                    onDragLeave={() => setDropHover(null)}
+                    onDrop={(e) => handleDrop(e, d)}
+                    className={`rounded-md border-2 border-dashed transition-colors ${
+                      dropHover === d ? 'border-accent bg-accent/10' : 'border-line'
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
+            <TimelineHeader days={pd.days} scale={pd.scale} today={today} label="TASK" />
             {groups.length === 0 && <p className="py-8 text-center text-sm text-ink-faint">이 기간에 배정된 TASK가 없습니다.</p>}
-            <div data-testid="timeline-rows">
+            <div data-testid="timeline-rows" className="pt-1">
             {groups.map((g) =>
               g.v.isParent ? (
-                <div key={g.v.task.id} className="pt-1.5">
-                  <div className="flex items-center gap-2">
-                    <div className={`${TITLE_COL} flex shrink-0 items-center gap-1`}>
+                <Fragment key={g.v.task.id}>
+                  <div className="tl-row mt-1.5 first:mt-0">
+                    <div className="sticky left-0 z-10 flex min-w-0 items-center gap-1 bg-surface py-1 pr-2">
                       <button
                         className="btn-quiet w-4 shrink-0 rounded text-[10px] text-ink-faint"
                         aria-label={`${g.v.task.title} 하위 ${collapsed.has(g.v.task.id) ? '펼치기' : '접기'}`}
@@ -292,17 +289,12 @@ export function MyDashboard() {
                       >{g.v.task.title}</button>
                       <span className="shrink-0 text-[10px] text-ink-faint">({g.visible.length})</span>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <TaskBar view={g.v} days={pd.days} todayISO={today} settings={settings}
-                        onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })} />
-                    </div>
+                    <TaskBar view={g.v} days={pd.days} todayISO={today} settings={settings}
+                      onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })} />
                   </div>
-                  {!collapsed.has(g.v.task.id) && (
-                    <div className="ml-3 border-l-2 border-line pl-2">
-                      {g.visible.map(renderLeaf)}
-                    </div>
-                  )}
-                </div>
+                  {!collapsed.has(g.v.task.id) &&
+                    g.visible.map((l, i) => renderLeaf(l, i === g.visible.length - 1 ? '└' : '├'))}
+                </Fragment>
               ) : (
                 renderLeaf(g.visible[0])
               ))}
