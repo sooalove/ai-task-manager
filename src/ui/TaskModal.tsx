@@ -159,17 +159,17 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       onClose={onClose}
     >
       <div
-        className="flex flex-col gap-3 text-sm"
+        className="flex flex-col gap-3.5 text-sm"
         onKeyDown={(e) => {
           if (e.key === 'Escape') onClose()
           else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') save()
         }}
       >
         {!editing && !parentTaskId && templates.length > 0 && (
-          <label className="flex items-center gap-2 rounded bg-blue-50 px-2 py-1.5 text-xs text-blue-800">
+          <label className="flex items-center gap-2 rounded-ctl border border-accent-soft bg-accent-soft/60 px-2.5 py-2 text-xs font-semibold text-accent">
             템플릿에서 불러오기
             <select
-              className="flex-1 rounded border bg-white px-2 py-1 text-sm text-gray-900"
+              className="field flex-1 font-normal"
               defaultValue=""
               onChange={(e) => loadTemplate(e.target.value)}
             >
@@ -180,37 +180,37 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             </select>
           </label>
         )}
-        <label className="flex flex-col gap-1">
-          제목
+        <label className="flex flex-col gap-1.5">
+          <span className="field-label">제목</span>
           <input
             autoFocus
-            className={`rounded border px-2 py-1 ${error && !title.trim() ? 'border-red-500' : ''}`}
+            className={`field ${error && !title.trim() ? 'border-risk' : ''}`}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
-        <label className="flex flex-col gap-1">
-          상세 내용
-          <textarea className="rounded border px-2 py-1" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <label className="flex flex-col gap-1.5">
+          <span className="field-label">상세 내용</span>
+          <textarea className="field" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
-        <label className="flex flex-col gap-1">
-          필요 사항 (착수·완료 전 필요한 권한·데이터·선행 작업)
-          <textarea className="rounded border px-2 py-1" rows={2} value={prerequisites} onChange={(e) => setPrerequisites(e.target.value)} />
+        <label className="flex flex-col gap-1.5">
+          <span className="field-label">필요 사항 (착수·완료 전 필요한 권한·데이터·선행 작업)</span>
+          <textarea className="field" rows={2} value={prerequisites} onChange={(e) => setPrerequisites(e.target.value)} />
         </label>
         <div className="grid grid-cols-2 gap-3">
           {!parentTaskId && (
-            <label className="flex flex-col gap-1">
-              업무 주기
-              <select className="rounded border px-2 py-1" value={cycleType} onChange={(e) => setCycleType(e.target.value as CycleType)}>
+            <label className="flex flex-col gap-1.5">
+              <span className="field-label">업무 주기</span>
+              <select className="field" value={cycleType} onChange={(e) => setCycleType(e.target.value as CycleType)}>
                 {enabledCycles.map((c) => (
                   <option key={c} value={c}>{CYCLE_NAME[c]}</option>
                 ))}
               </select>
             </label>
           )}
-          <label className="flex flex-col gap-1">
-            담당자{parentTaskId ? ' (필수)' : isParent ? ' (대표 책임자)' : ''}
-            <select className="rounded border px-2 py-1" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
+          <label className="flex flex-col gap-1.5">
+            <span className="field-label">담당자{parentTaskId ? ' (필수)' : isParent ? ' (대표 책임자)' : ''}</span>
+            <select className="field" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
               <option value="">미배정</option>
               {members.map((m) => (
                 <option key={m.id} value={m.id}>{m.name}</option>
@@ -219,72 +219,69 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
           </label>
         </div>
         {isParent && view ? (
-          <div className="rounded bg-gray-50 p-2 text-gray-600">
+          <div className="rounded-ctl border border-line bg-sunken p-2.5 text-ink-soft">
             하위 TASK에서 자동 계산(롤업): {view.startDate} ~ {view.endDate} · 총 {fmtH(view.estimatedHours)} · 진행률 {view.progress}%
           </div>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3">
-              <label className="flex flex-col gap-1">
-                시작일
-                <input type="date" className="rounded border px-2 py-1" value={startDate} onChange={(e) => changeStartDate(e.target.value)} />
+              <label className="flex flex-col gap-1.5">
+                <span className="field-label">시작일</span>
+                <input type="date" className="field" value={startDate} onChange={(e) => changeStartDate(e.target.value)} />
               </label>
-              <label className="flex flex-col gap-1">
-                마감일
-                <input type="date" className="rounded border px-2 py-1" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+              <label className="flex flex-col gap-1.5">
+                <span className="field-label">마감일</span>
+                <input type="date" className="field" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
               </label>
             </div>
-            <div className="flex items-center gap-1 text-xs text-gray-500">
+            <div className="flex items-center gap-1.5 text-xs text-ink-faint">
               기간 프리셋:
-              <button type="button" className="rounded border px-1.5 py-0.5 hover:bg-gray-100"
-                onClick={() => setRange(defaultDate, defaultDate)}>오늘</button>
-              <button type="button" className="rounded border px-1.5 py-0.5 hover:bg-gray-100"
-                onClick={presetThisWeek}>이번 주</button>
-              <button type="button" className="rounded border px-1.5 py-0.5 hover:bg-gray-100"
-                onClick={presetNextWeek}>다음 주</button>
+              <button type="button" className="chip px-2" onClick={() => setRange(defaultDate, defaultDate)}>오늘</button>
+              <button type="button" className="chip px-2" onClick={presetThisWeek}>이번 주</button>
+              <button type="button" className="chip px-2" onClick={presetNextWeek}>다음 주</button>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1">
-                <label htmlFor="task-est-hours">예상 공수 (h, {settings.hourUnit} 단위)</label>
+              <div className="flex flex-col gap-1.5">
+                <label className="field-label" htmlFor="task-est-hours">예상 공수 (h, {settings.hourUnit} 단위)</label>
                 <div className="flex items-center gap-1">
                   <button type="button" aria-label="공수 감소"
-                    className="rounded border px-2 py-1 hover:bg-gray-100"
+                    className="btn btn-ghost px-2.5"
                     onClick={() => nudgeHours(-1)}>−</button>
                   <input
                     id="task-est-hours"
                     type="number" step={settings.hourUnit} min={settings.hourUnit}
-                    className="w-full rounded border px-2 py-1" value={estimatedHours}
+                    className="field w-full text-center" value={estimatedHours}
                     onChange={(e) => setEstimatedHours(Number(e.target.value))}
                   />
                   <button type="button" aria-label="공수 증가"
-                    className="rounded border px-2 py-1 hover:bg-gray-100"
+                    className="btn btn-ghost px-2.5"
                     onClick={() => nudgeHours(1)}>＋</button>
                 </div>
               </div>
-              <label className="flex flex-col gap-1">
-                진행률 (%){checklist.length > 0 && ' — 체크리스트로 자동 계산'}
+              <label className="flex flex-col gap-1.5">
+                <span className="field-label">진행률 (%){checklist.length > 0 && ' — 체크리스트로 자동 계산'}</span>
                 <input
                   type="number" min={0} max={100} disabled={checklist.length > 0}
-                  className="rounded border px-2 py-1 disabled:bg-gray-100" value={progress}
+                  className="field" value={progress}
                   onChange={(e) => setProgress(Number(e.target.value))}
                 />
               </label>
             </div>
-            <div className="flex flex-col gap-1">
-              <span>완료 조건 체크리스트</span>
+            <div className="flex flex-col gap-2 rounded-ctl border border-line bg-sunken/60 p-3">
+              <span className="field-label">완료 조건 체크리스트</span>
               {checklist.map((c) => (
                 <div key={c.id} className="flex items-center gap-2">
                   <input
                     type="checkbox" checked={c.done}
                     onChange={() => setChecklist(checklist.map((x) => x.id === c.id ? { ...x, done: !x.done } : x))}
                   />
-                  <span className="flex-1">{c.text}</span>
-                  <button className="text-gray-400 hover:text-red-500" onClick={() => setChecklist(checklist.filter((x) => x.id !== c.id))}>삭제</button>
+                  <span className={`flex-1 ${c.done ? 'text-ink-faint line-through' : ''}`}>{c.text}</span>
+                  <button className="btn-quiet rounded px-1.5 text-xs hover:text-risk-text" onClick={() => setChecklist(checklist.filter((x) => x.id !== c.id))}>삭제</button>
                 </div>
               ))}
               <div className="flex gap-2">
                 <input
-                  className="flex-1 rounded border px-2 py-1" placeholder="체크 항목 추가"
+                  className="field flex-1" placeholder="체크 항목 추가"
                   value={newItem} onChange={(e) => setNewItem(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && newItem.trim()) {
@@ -294,7 +291,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
                   }}
                 />
                 <button
-                  className="rounded border px-2 py-1 hover:bg-gray-100"
+                  className="btn btn-ghost"
                   onClick={() => {
                     if (!newItem.trim()) return
                     setChecklist([...checklist, { id: crypto.randomUUID(), text: newItem.trim(), done: false }])
@@ -306,11 +303,11 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
           </>
         )}
         {editing && !editing.parentTaskId && (
-          <div className="flex flex-col gap-1 rounded border p-2">
+          <div className="flex flex-col gap-2 rounded-ctl border border-line p-3">
             <div className="flex items-center justify-between">
-              <span className="font-medium">하위 TASK ({children.length})</span>
+              <span className="field-label">하위 TASK ({children.length})</span>
               <button
-                className="rounded border px-2 py-0.5 text-xs hover:bg-gray-100"
+                className="btn btn-ghost px-2 py-0.5 text-xs"
                 onClick={() => onSwitch({ mode: 'create', parentTaskId: editing.id })}
               >+ 하위 TASK</button>
             </div>
@@ -319,29 +316,29 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
                 <Badge>{fmtH(c.estimatedHours)}</Badge>
                 <span className="flex-1 truncate">{c.title}</span>
                 <button
-                  className="rounded border px-2 py-0.5 text-xs hover:bg-gray-100"
+                  className="btn btn-ghost px-2 py-0.5 text-xs"
                   onClick={() => onSwitch({ mode: 'edit', taskId: c.id })}
                 >편집</button>
               </div>
             ))}
           </div>
         )}
-        {error && <p className="text-red-600">{error}</p>}
-        <div className="flex items-center justify-between">
+        {error && <p className="font-medium text-risk-text">{error}</p>}
+        <div className="flex items-center justify-between border-t border-line pt-3">
           <div className="flex gap-2">
             {editing && (
-              <button className="rounded border border-red-300 px-3 py-1 text-red-600 hover:bg-red-50" onClick={remove}>삭제</button>
+              <button className="btn btn-danger" onClick={remove}>삭제</button>
             )}
             {editing && !isParent && (
-              <button className="rounded border px-3 py-1 hover:bg-gray-100" onClick={duplicate}>복제</button>
+              <button className="btn btn-ghost" onClick={duplicate}>복제</button>
             )}
           </div>
           <div className="flex gap-2">
-            <button className="rounded border px-3 py-1 hover:bg-gray-100" onClick={onClose}>취소</button>
-            <button className="rounded bg-blue-600 px-3 py-1 text-white hover:bg-blue-700" onClick={save} title="Ctrl+Enter">저장</button>
+            <button className="btn btn-ghost" onClick={onClose}>취소</button>
+            <button className="btn btn-primary" onClick={save} title="Ctrl+Enter">저장</button>
           </div>
         </div>
-        <p className="text-right text-[11px] text-gray-400">Ctrl/⌘+Enter 저장 · Esc 닫기</p>
+        <p className="text-right text-[11px] text-ink-faint">Ctrl/⌘+Enter 저장 · Esc 닫기</p>
       </div>
     </Modal>
   )
@@ -375,32 +372,32 @@ export function CompleteDialog({ taskId, onClose }: { taskId: ID; onClose: () =>
   return (
     <Modal title={refineStep ? '템플릿 갱신' : '완료 처리'} onClose={onClose}>
       {refineStep ? (
-        <div className="flex flex-col gap-3 text-sm">
-          <p>
+        <div className="flex flex-col gap-3.5 text-sm">
+          <p className="leading-6">
             {CYCLE_LABEL[task.cycleType]} 반복 업무입니다. 이번 회차의 실제 공수·체크리스트·필요사항으로
             템플릿을 갱신할까요? 다음 주기 생성에 반영됩니다.
           </p>
-          <div className="flex justify-end gap-2">
-            <button className="rounded border px-3 py-1 hover:bg-gray-100" onClick={onClose}>건너뛰기</button>
+          <div className="flex justify-end gap-2 border-t border-line pt-3">
+            <button className="btn btn-ghost" onClick={onClose}>건너뛰기</button>
             <button
-              className="rounded bg-blue-600 px-3 py-1 text-white hover:bg-blue-700"
+              className="btn btn-primary"
               onClick={() => { store.refineTemplateFrom(taskId); onClose() }}
             >갱신하기</button>
           </div>
         </div>
       ) : (
-        <div className="flex flex-col gap-3 text-sm">
-          <p className="font-medium">{task.title}</p>
-          <label className="flex flex-col gap-1">
-            실제 투입 공수 (h) — 예상 {fmtH(task.estimatedHours)}
+        <div className="flex flex-col gap-3.5 text-sm">
+          <p className="font-semibold">{task.title}</p>
+          <label className="flex flex-col gap-1.5">
+            <span className="field-label">실제 투입 공수 (h) — 예상 {fmtH(task.estimatedHours)}</span>
             <input
-              type="number" step={0.5} min={0} className="rounded border px-2 py-1"
+              type="number" step={0.5} min={0} className="field"
               value={actualHours} onChange={(e) => setActualHours(Number(e.target.value))}
             />
           </label>
-          <div className="flex justify-end gap-2">
-            <button className="rounded border px-3 py-1 hover:bg-gray-100" onClick={onClose}>취소</button>
-            <button className="rounded bg-green-600 px-3 py-1 text-white hover:bg-green-700" onClick={complete}>완료 처리</button>
+          <div className="flex justify-end gap-2 border-t border-line pt-3">
+            <button className="btn btn-ghost" onClick={onClose}>취소</button>
+            <button className="btn btn-success" onClick={complete}>완료 처리</button>
           </div>
         </div>
       )}

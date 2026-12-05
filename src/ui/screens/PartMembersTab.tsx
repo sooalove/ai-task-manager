@@ -12,10 +12,15 @@ import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, todayISO } from '../format'
 import { useWeek } from '../useWeek'
 
-const LOAD_BG: Record<LoadStatus, string> = {
-  OVERLOAD: 'bg-red-100 text-red-700',
-  OK: 'bg-green-100 text-green-700',
-  IDLE: 'bg-yellow-50 text-yellow-800',
+const LOAD_CELL: Record<LoadStatus, string> = {
+  OVERLOAD: 'bg-load-over-bg text-load-over-text',
+  OK: 'bg-load-ok-bg text-load-ok-text',
+  IDLE: 'bg-load-idle-bg text-load-idle-text',
+}
+const LOAD_TEXT: Record<LoadStatus, string> = {
+  OVERLOAD: 'text-load-over-text',
+  OK: 'text-load-ok-text',
+  IDLE: 'text-load-idle-text',
 }
 const LOAD_ICON: Record<LoadStatus, string> = { OVERLOAD: '🔴', OK: '🟢', IDLE: '🟡' }
 const LOAD_NAME: Record<LoadStatus, string> = { OVERLOAD: '과부하', OK: '적정', IDLE: '여유' }
@@ -33,19 +38,19 @@ function CapacityDialog({ member, date, onClose }: { member: Member; date: strin
   }
   return (
     <Modal title={`${member.name} · ${date} 가용 시간`} onClose={onClose}>
-      <div className="flex flex-col gap-2 text-sm">
-        {current && <p className="text-xs text-gray-500">현재: {current.label} ({fmtH(current.availableHours)})</p>}
+      <div className="flex flex-col gap-3 text-sm">
+        {current && <p className="text-xs text-ink-soft">현재: {current.label} ({fmtH(current.availableHours)})</p>}
         <div className="flex gap-2">
-          <button className="flex-1 rounded border px-2 py-1 hover:bg-gray-100" onClick={() => apply(0, '연차')}>연차 (0h)</button>
-          <button className="flex-1 rounded border px-2 py-1 hover:bg-gray-100"
+          <button className="btn btn-ghost flex-1" onClick={() => apply(0, '연차')}>연차 (0h)</button>
+          <button className="btn btn-ghost flex-1"
             onClick={() => apply(settings.standardDailyHours / 2, '반차')}>반차 ({fmtH(settings.standardDailyHours / 2)})</button>
         </div>
         <div className="flex items-center gap-2">
-          <input type="number" step={0.5} min={0} className="w-24 rounded border px-2 py-1"
+          <input type="number" step={0.5} min={0} className="field w-24"
             value={custom} onChange={(e) => setCustom(Number(e.target.value))} />
-          <button className="rounded border px-2 py-1 hover:bg-gray-100" onClick={() => apply(custom, '기타')}>직접 지정</button>
+          <button className="btn btn-ghost" onClick={() => apply(custom, '기타')}>직접 지정</button>
           {current && (
-            <button className="ml-auto rounded border border-red-300 px-2 py-1 text-red-600 hover:bg-red-50"
+            <button className="btn btn-danger ml-auto"
               onClick={() => { store.clearCapacity(member.id, date); onClose() }}>해제</button>
           )}
         </div>
@@ -85,59 +90,74 @@ export function PartMembersTab() {
 
   const filterBtn = (f: Filter, label: string) => (
     <button
-      className={`rounded px-2 py-0.5 text-xs ${filter === f ? 'bg-blue-600 text-white' : 'border hover:bg-gray-100'}`}
+      className={`chip ${filter === f ? 'chip-on' : ''}`}
       onClick={() => setFilter(f)}
     >{label}</button>
   )
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <WeekBar week={wk.workWeek} onPrev={wk.prev} onToday={wk.today} onNext={wk.next} />
-        <div className="ml-auto flex gap-1">
+        <div className="ml-auto flex gap-1.5">
           {filterBtn('ALL', '전체 인원')}
           {filterBtn('OVERLOAD', '🔥 과부하만')}
           {filterBtn('IDLE', '🟡 여유만')}
           {filterBtn('RISK', '🚨 지연임박만')}
         </div>
       </div>
-      <div className="overflow-x-auto rounded-lg border bg-white">
-        <div className="grid min-w-[800px]" style={{ gridTemplateColumns: '180px repeat(5, minmax(0, 1fr))' }}>
-          <div className="border-b bg-gray-50 px-2 py-1 text-xs font-medium text-gray-500">파트원 (주간 가동률)</div>
+      <div className="ui-card overflow-x-auto">
+        <div className="grid min-w-[800px]" style={{ gridTemplateColumns: '190px repeat(5, minmax(0, 1fr))' }}>
+          <div className="border-b border-line bg-sunken px-3 py-2 text-xs font-semibold text-ink-soft">파트원 (주간 가동률)</div>
           {['월', '화', '수', '목', '금'].map((d, i) => (
-            <div key={d} className="border-b bg-gray-50 px-2 py-1 text-center text-xs text-gray-500">
+            <div
+              key={d}
+              className={`border-b border-line bg-sunken px-2 py-2 text-center text-xs ${
+                wk.workWeek[i] === today ? 'font-bold text-doing' : 'font-medium text-ink-faint'
+              }`}
+            >
               {d} ({wk.workWeek[i].slice(5)})
             </div>
           ))}
           {rows.map(({ m, loads, week, mine }) => (
             <div key={m.id} className="contents">
-              <div className="border-b px-2 py-2">
-                <div className="text-sm font-medium">👤 {m.name}{m.role === 'LEADER' ? ' (파트장)' : ''}</div>
-                <div className="text-xs text-gray-500">
-                  {LOAD_ICON[week.status]} {LOAD_NAME[week.status]} (주 {fmtH(week.totalHours)})
+              <div className="flex items-center gap-2.5 border-b border-line px-3 py-2.5">
+                <span
+                  aria-hidden
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                    m.role === 'LEADER' ? 'bg-accent text-white' : 'bg-accent-soft text-accent'
+                  }`}
+                >
+                  {m.name.charAt(0)}
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold">{m.name}{m.role === 'LEADER' ? ' (파트장)' : ''}</div>
+                  <div className={`text-xs font-medium ${LOAD_TEXT[week.status]}`}>
+                    {LOAD_ICON[week.status]} {LOAD_NAME[week.status]} (주 {fmtH(week.totalHours)})
+                  </div>
                 </div>
               </div>
               {loads.map((l: DayLoad) => (
                 <button
                   key={l.date}
-                  className={`border-b border-l px-1 py-2 text-center text-xs ${LOAD_BG[l.status]} hover:opacity-80`}
+                  className={`border-b border-l border-line/70 px-1 py-2 text-center text-xs transition-shadow hover:shadow-[inset_0_0_0_2px_var(--color-focus)] ${LOAD_CELL[l.status]}`}
                   onClick={() => setCapCell({ member: m, date: l.date })}
                   title="클릭해서 연차·반차·가용시간 등록"
                 >
-                  {fmtH(l.hours)} {LOAD_ICON[l.status]}
-                  {l.capacityLabel && <div className="font-medium">{l.capacityLabel}</div>}
+                  <span className="font-semibold">{fmtH(l.hours)} {LOAD_ICON[l.status]}</span>
+                  {l.capacityLabel && <div className="mt-0.5 text-[11px] font-bold">{l.capacityLabel}</div>}
                 </button>
               ))}
-              <div className="col-span-6 border-b px-2 py-1">
+              <div className="col-span-6 border-b border-line bg-surface px-3 py-1.5 last:border-b-0">
                 {mine.map((v) => (
-                  <div key={v.task.id} className="flex items-center gap-1">
-                    <div className="flex-1">
+                  <div key={v.task.id} className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1">
                       <TaskBar view={v} days={wk.workWeek} todayISO={today} settings={settings}
                         onClick={() => setModal({ mode: 'edit', taskId: v.task.id })} />
                     </div>
                     {hasEffortVariance(v.task, settings.varianceThresholdRatio) && <Badge tone="yellow">⚠️ 공수편차</Badge>}
                     {v.status !== 'DONE' && (
-                      <button className="rounded border px-1.5 py-0.5 text-xs hover:bg-gray-100"
+                      <button className="btn btn-ghost px-1.5 py-0.5 text-xs"
                         onClick={() => setCompleting(v.task.id)}>완료</button>
                     )}
                   </div>
@@ -148,10 +168,10 @@ export function PartMembersTab() {
         </div>
       </div>
       {unassigned.length > 0 && (
-        <div className="rounded-lg border border-yellow-300 bg-yellow-50 p-3 text-sm">
-          <p className="mb-1 font-medium text-yellow-800">⚠️ 미배정 TASK {unassigned.length}건 — 담당자를 지정하세요</p>
+        <div className="rounded-ctl border border-notice-line bg-notice-bg p-3.5 text-sm">
+          <p className="mb-1.5 font-semibold text-notice-text">⚠️ 미배정 TASK {unassigned.length}건 — 담당자를 지정하세요</p>
           {unassigned.map((v) => (
-            <button key={v.task.id} className="mr-2 text-xs text-blue-700 underline"
+            <button key={v.task.id} className="mr-2 text-xs font-medium text-doing-text underline decoration-doing/40 underline-offset-2 hover:decoration-doing"
               onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>{v.task.title}</button>
           ))}
         </div>

@@ -4,17 +4,21 @@ import { PartTasksTab } from './PartTasksTab'
 
 export function PartOverview() {
   const [tab, setTab] = useState<'members' | 'tasks'>('members')
+  const tabCls = (active: boolean) =>
+    `-mb-px border-b-2 px-1 pt-1 pb-2.5 text-sm transition-colors ${
+      active
+        ? 'border-accent font-semibold text-ink'
+        : 'border-transparent font-medium text-ink-faint hover:text-ink-soft'
+    }`
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex gap-1">
-        <button
-          className={`rounded-t px-3 py-1.5 text-sm ${tab === 'members' ? 'border border-b-0 bg-white font-medium' : 'text-gray-500 hover:text-gray-800'}`}
-          onClick={() => setTab('members')}
-        >👥 파트원별 주간현황</button>
-        <button
-          className={`rounded-t px-3 py-1.5 text-sm ${tab === 'tasks' ? 'border border-b-0 bg-white font-medium' : 'text-gray-500 hover:text-gray-800'}`}
-          onClick={() => setTab('tasks')}
-        >📋 TASK별 진행현황</button>
+    <div className="flex flex-col gap-4">
+      <div className="flex gap-5 border-b border-line-strong/60">
+        <button className={tabCls(tab === 'members')} onClick={() => setTab('members')}>
+          👥 파트원별 주간현황
+        </button>
+        <button className={tabCls(tab === 'tasks')} onClick={() => setTab('tasks')}>
+          📋 TASK별 진행현황
+        </button>
       </div>
       {tab === 'members' ? <PartMembersTab /> : <PartTasksTab />}
     </div>

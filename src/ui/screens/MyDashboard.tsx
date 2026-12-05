@@ -10,13 +10,16 @@ import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, STATUS_LABEL, todayISO } from '../format'
 import { useWeek } from '../useWeek'
 
-function SummaryCard({ label, items, tone }: { label: string; items: TaskView[]; tone: string }) {
+function SummaryCard({ label, items, dot }: { label: string; items: TaskView[]; dot: string }) {
   const hours = items.reduce((s, v) => s + v.estimatedHours, 0)
   return (
-    <div className="rounded-lg border bg-white p-3">
-      <div className={`text-xs ${tone}`}>{label}</div>
-      <div className="text-xl font-bold">
-        {items.length}건 <span className="text-sm font-normal text-gray-500">/ {fmtH(hours)}</span>
+    <div className="ui-card p-4">
+      <div className="flex items-center gap-1.5">
+        <span aria-hidden className={`h-2 w-2 rounded-full ${dot}`} />
+        <span className="text-xs font-semibold text-ink-soft">{label}</span>
+      </div>
+      <div className="mt-1.5 text-[22px] font-bold tracking-tight">
+        {items.length}건 <span className="text-sm font-medium text-ink-faint">/ {fmtH(hours)}</span>
       </div>
     </div>
   )
@@ -33,7 +36,7 @@ export function MyDashboard() {
   const [expanded, setExpanded] = useState<ID | null>(null)
   const [savedId, setSavedId] = useState<ID | null>(null)
 
-  if (!me) return <p className="text-sm text-gray-500">상단에서 사용자를 선택하세요.</p>
+  if (!me) return <p className="text-sm text-ink-soft">상단에서 사용자를 선택하세요.</p>
 
   const views = buildTaskViews(tasks)
   const mine = flattenViews(views).filter((v) => !v.isParent && v.task.assigneeId === me)
@@ -60,7 +63,7 @@ export function MyDashboard() {
   return (
     <div className="flex flex-col gap-4">
       {savedHidden && savedView && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <div className="animate-pop-in flex flex-wrap items-center gap-2 rounded-ctl border border-notice-line bg-notice-bg px-3.5 py-2.5 text-sm text-notice-text">
           <span>✓ 저장됨: <b>{savedView.task.title}</b> —</span>
           {!savedIsMine ? (
             <span>담당자가 {savedAssigneeName}이어서 내 일정에는 표시되지 않습니다. 파트 전체 화면에서 확인하세요.</span>
@@ -68,89 +71,104 @@ export function MyDashboard() {
             <>
               <span>{savedView.startDate}~{savedView.endDate} 일정이라 지금 보는 주에는 없습니다.</span>
               <button
-                className="rounded border border-amber-400 bg-white px-2 py-0.5 text-xs hover:bg-amber-100"
+                className="rounded-md border border-notice-line bg-surface px-2 py-0.5 text-xs font-medium transition-colors hover:bg-notice-bg"
                 onClick={() => wk.goTo(savedView.startDate)}
               >해당 주로 보기</button>
             </>
           )}
-          <button className="ml-auto text-amber-500 hover:text-amber-700" aria-label="안내 닫기"
+          <button className="btn-quiet ml-auto rounded-full px-1.5 text-notice-text" aria-label="안내 닫기"
             onClick={() => setSavedId(null)}>✕</button>
         </div>
       )}
       <div className="grid grid-cols-3 gap-3">
-        <SummaryCard label="예정" items={buckets.todo} tone="text-sky-600" />
-        <SummaryCard label="진행 중" items={buckets.doing} tone="text-blue-600" />
-        <SummaryCard label="지연 임박" items={buckets.atRisk} tone="text-red-600" />
+        <SummaryCard label="예정" items={buckets.todo} dot="bg-todo" />
+        <SummaryCard label="진행 중" items={buckets.doing} dot="bg-doing" />
+        <SummaryCard label="지연 임박" items={buckets.atRisk} dot="bg-risk" />
       </div>
-      <div className="rounded-lg border bg-white p-3">
-        <div className="flex items-center justify-between">
+      <div className="ui-card p-4">
+        <div className="flex items-center justify-between gap-2 pb-3">
           <WeekBar week={wk.workWeek} onPrev={wk.prev} onToday={wk.today} onNext={wk.next} />
           <button
-            className="rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700"
+            className="btn btn-primary"
             onClick={() => setModal({ mode: 'create' })}
           >+ 새 TASK 등록</button>
         </div>
-        <div className="grid border-b pb-1 text-center text-xs text-gray-500"
-          style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
-          {['월', '화', '수', '목', '금'].map((d, i) => (
-            <div key={d}>{d} ({wk.workWeek[i].slice(5)})</div>
-          ))}
-        </div>
-        {inWeek.length === 0 && <p className="py-4 text-center text-sm text-gray-400">이번 주 배정된 TASK가 없습니다.</p>}
-        {inWeek.map((v) => (
-          <div key={v.task.id}>
-            <TaskBar
-              view={v} days={wk.workWeek} todayISO={today} settings={settings}
-              onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
-            />
-            {expanded === v.task.id && (
-              <div className="mb-2 flex flex-col gap-2 rounded border bg-gray-50 p-2 text-sm">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-gray-500">{v.startDate} ~ {v.endDate} · {STATUS_LABEL[v.status]}</span>
-                  <div className="w-32"><ProgressBar value={v.progress} /></div>
-                  <span className="text-xs">{v.progress}%</span>
-                  <div className="ml-auto flex gap-2">
-                    <button className="rounded border px-2 py-0.5 text-xs hover:bg-gray-100"
-                      onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>편집</button>
-                    {v.status !== 'DONE' && (
-                      <button className="rounded bg-green-600 px-2 py-0.5 text-xs text-white hover:bg-green-700"
-                        onClick={() => setCompleting(v.task.id)}>완료</button>
-                    )}
-                    {v.status === 'DONE' && (
-                      <button className="rounded border px-2 py-0.5 text-xs hover:bg-gray-100"
-                        onClick={() => store.setStatus(v.task.id, 'IN_PROGRESS')}>완료 취소</button>
-                    )}
-                  </div>
+        <div className="relative">
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 grid"
+            style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}
+          >
+            {wk.workWeek.map((d) => (
+              <div key={d} className={d === today ? 'rounded-md bg-doing/5' : ''} />
+            ))}
+          </div>
+          <div className="relative">
+            <div className="grid border-b border-line pb-1.5 text-center text-xs text-ink-faint"
+              style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
+              {['월', '화', '수', '목', '금'].map((d, i) => (
+                <div key={d} className={wk.workWeek[i] === today ? 'font-bold text-doing' : ''}>
+                  {d} ({wk.workWeek[i].slice(5)})
                 </div>
-                {v.task.checklist.length > 0 ? (
-                  <div className="flex flex-col gap-1">
-                    {v.task.checklist.map((c) => (
-                      <label key={c.id} className="flex items-center gap-2">
-                        <input type="checkbox" checked={c.done}
-                          onChange={() => store.toggleChecklistItem(v.task.id, c.id)} />
-                        <span className={c.done ? 'text-gray-400 line-through' : ''}>{c.text}</span>
-                      </label>
-                    ))}
+              ))}
+            </div>
+            {inWeek.length === 0 && <p className="py-8 text-center text-sm text-ink-faint">이번 주 배정된 TASK가 없습니다.</p>}
+            {inWeek.map((v) => (
+              <div key={v.task.id}>
+                <TaskBar
+                  view={v} days={wk.workWeek} todayISO={today} settings={settings}
+                  onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
+                />
+                {expanded === v.task.id && (
+                  <div className="animate-fade-in mb-2 flex flex-col gap-2.5 rounded-ctl border border-line bg-sunken p-3 text-sm">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-xs text-ink-soft">{v.startDate} ~ {v.endDate} · {STATUS_LABEL[v.status]}</span>
+                      <div className="w-32"><ProgressBar value={v.progress} /></div>
+                      <span className="text-xs font-semibold">{v.progress}%</span>
+                      <div className="ml-auto flex gap-1.5">
+                        <button className="btn btn-ghost px-2 py-0.5 text-xs"
+                          onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>편집</button>
+                        {v.status !== 'DONE' && (
+                          <button className="btn btn-success px-2 py-0.5 text-xs"
+                            onClick={() => setCompleting(v.task.id)}>완료</button>
+                        )}
+                        {v.status === 'DONE' && (
+                          <button className="btn btn-ghost px-2 py-0.5 text-xs"
+                            onClick={() => store.setStatus(v.task.id, 'IN_PROGRESS')}>완료 취소</button>
+                        )}
+                      </div>
+                    </div>
+                    {v.task.checklist.length > 0 ? (
+                      <div className="flex flex-col gap-1.5">
+                        {v.task.checklist.map((c) => (
+                          <label key={c.id} className="flex cursor-pointer items-center gap-2">
+                            <input type="checkbox" checked={c.done}
+                              onChange={() => store.toggleChecklistItem(v.task.id, c.id)} />
+                            <span className={c.done ? 'text-ink-faint line-through' : ''}>{c.text}</span>
+                          </label>
+                        ))}
+                      </div>
+                    ) : (
+                      v.status !== 'DONE' && (
+                        <label className="flex items-center gap-2 text-xs text-ink-soft">
+                          진행률 직접 입력
+                          <input type="number" min={0} max={100} className="field w-20 px-2 py-0.5"
+                            value={v.progress}
+                            onChange={(e) => store.setProgress(v.task.id, Number(e.target.value))} />
+                          %
+                          {v.status === 'TODO' && (
+                            <button className="btn btn-ghost px-2 py-0.5 text-xs"
+                              onClick={() => store.setStatus(v.task.id, 'IN_PROGRESS')}>시작</button>
+                          )}
+                        </label>
+                      )
+                    )}
                   </div>
-                ) : (
-                  v.status !== 'DONE' && (
-                    <label className="flex items-center gap-2 text-xs">
-                      진행률 직접 입력
-                      <input type="number" min={0} max={100} className="w-20 rounded border px-2 py-0.5"
-                        value={v.progress}
-                        onChange={(e) => store.setProgress(v.task.id, Number(e.target.value))} />
-                      %
-                      {v.status === 'TODO' && (
-                        <button className="rounded border px-2 py-0.5 hover:bg-gray-100"
-                          onClick={() => store.setStatus(v.task.id, 'IN_PROGRESS')}>시작</button>
-                      )}
-                    </label>
-                  )
                 )}
               </div>
-            )}
+            ))}
           </div>
-        ))}
+        </div>
       </div>
       {modal && <TaskModal state={modal} onClose={() => setModal(null)} onSwitch={setModal} onSaved={setSavedId} />}
       {completing && <CompleteDialog taskId={completing} onClose={() => setCompleting(null)} />}
