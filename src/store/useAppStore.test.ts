@@ -536,3 +536,38 @@ describe('반복 설정 생성 (createRecurringTasks)', () => {
     expect(r).toEqual({ ok: false, error: '반복 종료 날짜가 시작일보다 빠릅니다.' })
   })
 })
+
+describe('반복 시리즈 삭제 (deleteSeriesTasks)', () => {
+  function seeded() {
+    const { store } = freshStore()
+    const s = store.getState()
+    s.createRecurringTasks(
+      mkInput({ title: '반복 점검', cycleType: 'WEEKLY' }),
+      { interval: 1, end: { type: 'COUNT', count: 4 } },
+    )
+    const made = store.getState().data.tasks
+      .filter((t) => t.title === '반복 점검')
+      .sort((a, b) => a.startDate.localeCompare(b.startDate))
+    return { store, made }
+  }
+  const remain = (store: ReturnType<typeof freshStore>['store']) =>
+    store.getState().data.tasks.filter((t) => t.title === '반복 점검').map((t) => t.startDate).sort()
+
+  it("'이 TASK만'은 해당 회차만 지운다", () => {
+    const { store, made } = seeded()
+    store.getState().deleteSeriesTasks(made[1].id, 'ONE')
+    expect(remain(store)).toEqual([made[0].startDate, made[2].startDate, made[3].startDate])
+  })
+
+  it("'이후 전체'는 현재 회차부터 뒤를 모두 지운다", () => {
+    const { store, made } = seeded()
+    store.getState().deleteSeriesTasks(made[1].id, 'FOLLOWING')
+    expect(remain(store)).toEqual([made[0].startDate])
+  })
+
+  it("'모든 반복'은 시리즈 전체를 지운다", () => {
+    const { store, made } = seeded()
+    store.getState().deleteSeriesTasks(made[1].id, 'ALL')
+    expect(remain(store)).toEqual([])
+  })
+})

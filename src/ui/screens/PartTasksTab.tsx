@@ -3,6 +3,7 @@ import type { ID, TaskStatus } from '../../types'
 import { effortOutlook } from '../../domain/effort'
 import { buildTaskViews, hasEffortVariance, type TaskView } from '../../domain/progress'
 import { compareByField, fieldOptionLabel, headerFields } from '../../domain/customFields'
+import { isSeriesLast } from '../../domain/recurrence'
 import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
@@ -98,6 +99,7 @@ export function PartTasksTab() {
         {isAtRisk(v, today, settings) && <Badge tone="red">🚨</Badge>}
         {effortBadge(v)}
         {varianceOf(v) && <Badge tone="yellow">⚠️</Badge>}
+        {isSeriesLast(v.task, tasks) && <Badge tone="yellow">🔁 반복 끝</Badge>}
         {!v.isParent && v.status !== 'DONE' && (
           <button className="btn btn-ghost ml-auto shrink-0 px-1.5 py-0.5 text-xs"
             onClick={() => setCompleting(v.task.id)}>완료</button>

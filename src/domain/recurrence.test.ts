@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Task, TaskTemplate } from '../types'
 import type { WorkCalendar } from './dates'
-import { instantiateTemplate, MAX_OCCURRENCES, nextPeriod, refineTemplate, seriesOccurrences } from './recurrence'
+import { instantiateTemplate, isSeriesLast, MAX_OCCURRENCES, nextPeriod, refineTemplate, seriesEndNote, seriesOccurrences } from './recurrence'
 
 const CAL: WorkCalendar = { workingWeekdays: [1, 2, 3, 4, 5], holidays: [] }
 
@@ -165,5 +165,28 @@ describe('seriesOccurrences — 구글 캘린더식 반복', () => {
     const out = seriesOccurrences('QUARTERLY', { interval: 1, end: { type: 'COUNT', count: 3 } },
       '2026-12-01', '2026-12-05', CAL)
     expect(out.map((o) => o.start)).toEqual(['2026-12-01', '2027-03-01', '2027-06-01'])
+  })
+})
+
+describe('isSeriesLast / seriesEndNote', () => {
+  const mk = (id: string, startDate: string): Task => ({
+    id, partId: 'p', cycleType: 'WEEKLY', title: 't',
+    startDate, endDate: startDate, status: 'TODO',
+    estimatedHours: 1, progress: 0, checklist: [],
+    seriesId: 's1', createdAt: '', updatedAt: '',
+  })
+  it('시리즈에서 시작일이 가장 늦은 TASK만 마지막으로 판정', () => {
+    const tasks = [mk('a', '2026-12-07'), mk('b', '2026-12-14'), mk('c', '2026-12-21')]
+    expect(isSeriesLast(tasks[2], tasks)).toBe(true)
+    expect(isSeriesLast(tasks[1], tasks)).toBe(false)
+    // 이후 회차가 삭제되면 그 앞이 마지막이 된다
+    expect(isSeriesLast(tasks[1], tasks.slice(0, 2))).toBe(true)
+  })
+  it('seriesId 없으면 마지막 아님, 종료 사유별 안내 문구', () => {
+    const single = { ...mk('x', '2026-12-07'), seriesId: undefined }
+    expect(isSeriesLast(single, [single])).toBe(false)
+    expect(seriesEndNote({ interval: 1, end: { type: 'COUNT', count: 5 } })).toContain('5회')
+    expect(seriesEndNote({ interval: 1, end: { type: 'UNTIL', date: '2027-03-04' } })).toContain('2027-03-04')
+    expect(seriesEndNote({ interval: 1, end: { type: 'NONE' } })).toContain('개월치')
   })
 })

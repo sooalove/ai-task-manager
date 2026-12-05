@@ -4,7 +4,7 @@ import type { ChecklistItem, CycleType, ID, RecurrenceRule } from '../types'
 import { CYCLE_TYPES } from '../types'
 import { countWorkingDays, nextWorkingDayOnOrAfter, toDate, toISO, weekDatesOf, weekendAdjustedAnchor } from '../domain/dates'
 import { buildTaskViews } from '../domain/progress'
-import { MAX_OCCURRENCES, NO_END_HORIZON_MONTHS, RECUR_UNIT_LABEL, seriesOccurrences } from '../domain/recurrence'
+import { isSeriesLast, MAX_OCCURRENCES, NO_END_HORIZON_MONTHS, RECUR_UNIT_LABEL, seriesEndNote, seriesOccurrences } from '../domain/recurrence'
 import { partData, useAppStore, type ChildRowInput, type TaskInput } from '../store/useAppStore'
 import { Badge } from './components/Badge'
 import { Modal } from './components/Modal'
@@ -74,6 +74,9 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   )
   // 상위+하위 일괄 입력용 하위 행
   const [childRows, setChildRows] = useState<ChildRow[]>([])
+  // 반복 시리즈 삭제 범위 (구글 캘린더식)
+  const [seriesDeleteOpen, setSeriesDeleteOpen] = useState(false)
+  const [seriesScope, setSeriesScope] = useState<'ONE' | 'FOLLOWING' | 'ALL'>('ONE')
   // 반복 설정 (구글 캘린더식) — 신규 최상위 + 주기 업무에서만
   const [repeatOn, setRepeatOn] = useState(false)
   const [repeatInterval, setRepeatInterval] = useState(1)
@@ -294,6 +297,12 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
 
   const remove = () => {
     if (!editing) return
+    if (editing.seriesId) {
+      // 반복 일정: 삭제 범위를 먼저 결정받는다
+      setSeriesScope('ONE')
+      setSeriesDeleteOpen(true)
+      return
+    }
     const msg = isParent
       ? '이 TASK와 하위 TASK가 모두 삭제됩니다. 계속할까요?'
       : '이 TASK를 삭제할까요?'
@@ -301,6 +310,12 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       store.deleteTask(editing.id)
       onClose()
     }
+  }
+
+  const confirmSeriesDelete = () => {
+    if (!editing) return
+    store.deleteSeriesTasks(editing.id, seriesScope)
+    onClose()
   }
 
   const modalTitle = editing
@@ -333,6 +348,14 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
         )}
         {isComposeMode && (
           <p className="field-label text-accent">① 상위 TASK 정보</p>
+        )}
+        {editing?.seriesId && (
+          <div className="rounded-ctl border border-line bg-sunken px-3 py-2 text-xs text-ink-soft">
+            🔁 반복 일정의 한 회차입니다.
+            {isSeriesLast(editing, tasks) && (
+              <b className="ml-1 text-risk-text">마지막 회차 — {seriesEndNote(editing.recurrence)} 이후 반복이 더 필요하면 새 반복 일정으로 연장하세요.</b>
+            )}
+          </div>
         )}
         {headerFieldDefs.length > 0 && (
           <div className="grid grid-cols-2 gap-3">
@@ -678,6 +701,30 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
           </div>
         )}
         {error && <p className="font-medium text-risk-text">{error}</p>}
+        {seriesDeleteOpen && (
+          <div className="flex flex-col gap-2 rounded-ctl border border-risk/40 bg-risk-soft/40 p-3">
+            <p className="m-0 font-semibold">반복 일정 삭제</p>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="radio" name="series-del" checked={seriesScope === 'ONE'}
+                onChange={() => setSeriesScope('ONE')} />
+              이 TASK만
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="radio" name="series-del" checked={seriesScope === 'FOLLOWING'}
+                onChange={() => setSeriesScope('FOLLOWING')} />
+              이 TASK 및 이후 반복 TASK
+            </label>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="radio" name="series-del" checked={seriesScope === 'ALL'}
+                onChange={() => setSeriesScope('ALL')} />
+              모든 반복 TASK
+            </label>
+            <div className="flex gap-2 pt-1">
+              <button className="btn btn-danger" onClick={confirmSeriesDelete}>선택 범위 삭제</button>
+              <button className="btn btn-ghost" onClick={() => setSeriesDeleteOpen(false)}>취소</button>
+            </div>
+          </div>
+        )}
         <div className="flex items-center justify-between border-t border-line pt-3">
           <div className="flex gap-2">
             {editing && (

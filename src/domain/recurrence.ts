@@ -223,3 +223,21 @@ export function seriesOccurrences(
   }
   return out
 }
+
+// 시리즈에서 '마지막 회차'인가 — 이후 회차가 삭제되면 그 앞 회차가 마지막이 된다
+export function isSeriesLast(task: Task, tasks: Task[]): boolean {
+  if (!task.seriesId) return false
+  return !tasks.some((t) =>
+    t.seriesId === task.seriesId && t.id !== task.id &&
+    (t.startDate > task.startDate || (t.startDate === task.startDate && t.id > task.id)))
+}
+
+// 반복 종료 사유 설명 (마지막 회차 안내용)
+export function seriesEndNote(rule?: RecurrenceRule): string {
+  if (!rule) return '반복의 마지막 회차입니다.'
+  switch (rule.end.type) {
+    case 'COUNT': return `설정한 ${rule.end.count}회 반복의 마지막 회차입니다.`
+    case 'UNTIL': return `${rule.end.date}까지 반복의 마지막 회차입니다.`
+    case 'NONE': return `선생성된 ${NO_END_HORIZON_MONTHS}개월치의 마지막 회차입니다.`
+  }
+}

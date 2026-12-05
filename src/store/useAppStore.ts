@@ -93,6 +93,7 @@ export interface AppStore {
   splitTask(taskId: ID, n: number): ActionResult
   createTaskWithChildren(input: TaskInput, children: ChildRowInput[]): CreateResult
   createRecurringTasks(input: TaskInput, rule: RecurrenceRule): CreateResult
+  deleteSeriesTasks(taskId: ID, scope: 'ONE' | 'FOLLOWING' | 'ALL'): void
   saveCustomField(def: { id?: ID; name: string; isHeader: boolean; options: { id?: ID; label: string }[] }): ActionResult
   deleteCustomField(fieldId: ID): void
   updateTask(id: ID, patch: Partial<TaskInput>): ActionResult
@@ -497,6 +498,29 @@ export function createAppStore(repo: Repository, todayForSeed?: string) {
       deleteTask(id) {
         const d = get().data
         commit({ ...d, tasks: d.tasks.filter((t) => t.id !== id && t.parentTaskId !== id) })
+      },
+
+      // 반복 시리즈 삭제 — 구글 캘린더식 범위 선택 (이 TASK만 / 이후 전체 / 전체)
+      deleteSeriesTasks(taskId, scope) {
+        const d = get().data
+        const t = d.tasks.find((x) => x.id === taskId)
+        if (!t) return
+        if (!t.seriesId || scope === 'ONE') {
+          get().deleteTask(taskId)
+          return
+        }
+        const targets = new Set(
+          d.tasks
+            .filter((x) => x.seriesId === t.seriesId)
+            .filter((x) => scope === 'ALL' ||
+              x.startDate > t.startDate || (x.startDate === t.startDate && x.id >= t.id))
+            .map((x) => x.id),
+        )
+        targets.add(taskId)
+        commit({
+          ...d,
+          tasks: d.tasks.filter((x) => !targets.has(x.id) && !(x.parentTaskId && targets.has(x.parentTaskId))),
+        })
       },
 
       toggleChecklistItem(taskId, itemId) {

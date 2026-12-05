@@ -5,6 +5,7 @@ import { toDate, toISO } from '../../domain/dates'
 import { effortOutlook } from '../../domain/effort'
 import { buildTaskViews, flattenViews, type TaskView } from '../../domain/progress'
 import { fieldOptionLabel, headerFields } from '../../domain/customFields'
+import { isSeriesLast } from '../../domain/recurrence'
 import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { barSpan } from '../ganttUtils'
@@ -138,6 +139,9 @@ export function MyDashboard() {
             {headLabels(v).map((l) => (
               <span key={l} className="mr-1 rounded bg-accent-soft px-1 py-0.5 text-[10px] font-semibold text-accent">{l}</span>
             ))}
+            {isSeriesLast(v.task, tasks) && (
+              <span className="mr-1 rounded bg-notice-bg px-1 py-0.5 text-[10px] font-semibold text-notice-text" title="반복 일정의 마지막 회차 — 이후 반복이 없습니다">🔁 반복 끝</span>
+            )}
             {v.task.title}
           </button>
         </div>

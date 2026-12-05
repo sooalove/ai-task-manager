@@ -471,3 +471,47 @@ describe('TaskModal 반복 설정·구분 기준 속성', () => {
     expect(screen.queryByLabelText(/반복 설정/)).not.toBeInTheDocument()
   })
 })
+
+describe('TaskModal 반복 시리즈 삭제', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => cleanup())
+
+  function makeSeries() {
+    useAppStore.getState().createRecurringTasks(
+      {
+        title: '반복 점검', cycleType: 'WEEKLY',
+        startDate: '2026-12-07', endDate: '2026-12-07',
+        estimatedHours: 1, progress: 0, checklist: [],
+      },
+      { interval: 1, end: { type: 'COUNT', count: 3 } },
+    )
+    return useAppStore.getState().data.tasks
+      .filter((t) => t.title === '반복 점검')
+      .sort((a, b) => a.startDate.localeCompare(b.startDate))
+  }
+
+  it('시리즈 TASK 삭제 시 범위 선택 패널이 뜨고, 전체 삭제가 동작한다', () => {
+    const made = makeSeries()
+    const confirmSpy = vi.spyOn(window, 'confirm')
+    render(<TaskModal state={{ mode: 'edit', taskId: made[0].id }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.click(screen.getByText('삭제'))
+    expect(confirmSpy).not.toHaveBeenCalled() // confirm 대신 패널
+    expect(screen.getByText('반복 일정 삭제')).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('모든 반복 TASK'))
+    fireEvent.click(screen.getByText('선택 범위 삭제'))
+    expect(useAppStore.getState().data.tasks.filter((t) => t.title === '반복 점검')).toHaveLength(0)
+  })
+
+  it('마지막 회차 편집 시 반복 종료 안내가 보인다', () => {
+    const made = makeSeries()
+    render(<TaskModal state={{ mode: 'edit', taskId: made[2].id }} onClose={() => {}} onSwitch={() => {}} />)
+    expect(screen.getByText(/마지막 회차/)).toBeInTheDocument()
+    expect(screen.getByText(/3회 반복의 마지막 회차/)).toBeInTheDocument()
+    cleanup()
+    // 중간 회차에는 안내가 없다
+    render(<TaskModal state={{ mode: 'edit', taskId: made[1].id }} onClose={() => {}} onSwitch={() => {}} />)
+    expect(screen.queryByText(/마지막 회차/)).not.toBeInTheDocument()
+  })
+})
