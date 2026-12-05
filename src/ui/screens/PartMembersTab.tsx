@@ -148,7 +148,7 @@ export function PartMembersTab() {
                   {l.capacityLabel && <div className="mt-0.5 text-[11px] font-bold">{l.capacityLabel}</div>}
                 </button>
               ))}
-              <div className="col-span-6 border-b border-line bg-surface px-3 py-1.5 last:border-b-0">
+              {mine.length > 0 && <div className="col-span-6 border-b border-line bg-surface px-3 py-1.5 last:border-b-0">
                 {mine.map((v) => (
                   <div key={v.task.id} className="flex items-center gap-1.5">
                     <div className="min-w-0 flex-1">
@@ -162,7 +162,7 @@ export function PartMembersTab() {
                     )}
                   </div>
                 ))}
-              </div>
+              </div>}
             </div>
           ))}
         </div>

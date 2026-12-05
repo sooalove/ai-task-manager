@@ -53,7 +53,9 @@ export function TaskBar({ view, days, todayISO, settings, onClick }: {
         className={`relative isolate overflow-hidden rounded-md border border-l-[3px] text-left text-xs transition-shadow hover:shadow-raise ${look.frame}`}
         title={view.task.title}
       >
-        <span aria-hidden className={`absolute inset-y-0 left-0 -z-10 ${look.fill}`} style={{ width: `${progress}%` }} />
+        {state !== 'done' && progress > 0 && (
+          <span aria-hidden className={`absolute inset-y-0 left-0 -z-10 ${look.fill}`} style={{ width: `${progress}%` }} />
+        )}
         <span className={`block truncate px-2 py-[5px] font-medium ${look.text}`}>
           {CYCLE_LABEL[view.task.cycleType]} {view.task.title} ({fmtH(view.estimatedHours)} · {view.progress}%)
         </span>

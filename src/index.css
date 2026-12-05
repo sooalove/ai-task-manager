@@ -50,8 +50,8 @@
   --color-load-over-text: oklch(0.44 0.15 26);
   --color-load-ok-bg: oklch(0.95 0.038 152);
   --color-load-ok-text: oklch(0.4 0.09 152);
-  --color-load-idle-bg: oklch(0.958 0.038 92);
-  --color-load-idle-text: oklch(0.46 0.09 80);
+  --color-load-idle-bg: oklch(0.973 0.019 95);
+  --color-load-idle-text: oklch(0.5 0.085 80);
 
   /* 긍정 동작(완료 처리) */
   --color-ok-action: oklch(0.5 0.12 152);
