@@ -18,10 +18,11 @@ CREATE TABLE IF NOT EXISTS entities (
   PRIMARY KEY (collection, id)
 );
 CREATE TABLE IF NOT EXISTS credentials (
-  member_id  TEXT PRIMARY KEY,
-  salt       TEXT NOT NULL,
-  hash       TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  member_id   TEXT PRIMARY KEY,
+  salt        TEXT NOT NULL,
+  hash        TEXT NOT NULL,
+  must_change INTEGER NOT NULL DEFAULT 0,  -- 1이면 첫 로그인에서 반드시 변경
+  updated_at  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token      TEXT PRIMARY KEY,
@@ -59,15 +60,31 @@ export function verifyPassword(password, salt, expected) {
   return actual.length === want.length && timingSafeEqual(actual, want)
 }
 
-export function setPassword(db, memberId, password) {
+export function setPassword(db, memberId, password, { mustChange = false } = {}) {
   if (password === null) {
     db.prepare('DELETE FROM credentials WHERE member_id = ?').run(memberId)
     return
   }
   const { salt, hash } = hashPassword(password)
-  db.prepare(`INSERT INTO credentials (member_id, salt, hash, updated_at) VALUES (?, ?, ?, ?)
-              ON CONFLICT(member_id) DO UPDATE SET salt = excluded.salt, hash = excluded.hash, updated_at = excluded.updated_at`)
-    .run(memberId, salt, hash, nowISO())
+  db.prepare(`INSERT INTO credentials (member_id, salt, hash, must_change, updated_at) VALUES (?, ?, ?, ?, ?)
+              ON CONFLICT(member_id) DO UPDATE SET salt = excluded.salt, hash = excluded.hash,
+                must_change = excluded.must_change, updated_at = excluded.updated_at`)
+    .run(memberId, salt, hash, mustChange ? 1 : 0, nowISO())
+}
+
+/** 초기 비밀번호 상태인가 — 첫 로그인 강제 변경 판단 */
+export function mustChangePassword(db, memberId) {
+  const row = db.prepare('SELECT must_change FROM credentials WHERE member_id = ?').get(memberId)
+  return Boolean(row && Number(row.must_change) === 1)
+}
+
+/** 사번 중복 검사 (본인 제외) */
+export function employeeNoTaken(db, employeeNo, exceptMemberId) {
+  const rows = db.prepare("SELECT id, data FROM entities WHERE collection = 'members'").all()
+  return rows.some((r) => {
+    if (r.id === exceptMemberId) return false
+    try { return JSON.parse(r.data).employeeNo === employeeNo } catch { return false }
+  })
 }
 
 export function hasPassword(db, memberId) {
@@ -115,8 +132,15 @@ export function readState(db) {
     state[r.collection].push(JSON.parse(r.data))
   }
   // 구성원에는 비밀번호 설정 여부만 노출한다 (해시는 서버 밖으로 나가지 않는다)
-  const withPw = new Set(db.prepare('SELECT member_id FROM credentials').all().map((r) => r.member_id))
-  state.members = state.members.map((m) => ({ ...m, passwordHash: undefined, hasPassword: withPw.has(m.id) }))
+  const creds = db.prepare('SELECT member_id, must_change FROM credentials').all()
+  const withPw = new Set(creds.map((r) => r.member_id))
+  const mustChange = new Set(creds.filter((r) => Number(r.must_change) === 1).map((r) => r.member_id))
+  state.members = state.members.map((m) => ({
+    ...m,
+    passwordHash: undefined,
+    hasPassword: withPw.has(m.id),
+    mustChangePassword: mustChange.has(m.id),
+  }))
   return state
 }
 
@@ -152,7 +176,13 @@ export function applyOps(db, ops) {
         }
       } else if (o.op === 'upsert') {
         // 비밀번호 해시는 엔티티에 저장하지 않는다 (credentials 테이블 전용)
-        const data = o.collection === 'members' ? { ...o.data, passwordHash: undefined, hasPassword: undefined } : o.data
+        let data = o.data
+        if (o.collection === 'members') {
+          data = { ...o.data, passwordHash: undefined, hasPassword: undefined, mustChangePassword: undefined }
+          if (data.employeeNo !== undefined && !/^\d{6}$/.test(String(data.employeeNo))) {
+            throw new Error('사번은 숫자 6자리입니다.')
+          }
+        }
         upsert.run(o.collection, o.id, JSON.stringify(data), nowISO())
       } else {
         throw new Error(`알 수 없는 연산: ${o.op}`)

@@ -3,9 +3,13 @@ import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import {
-  applyOps, checkLogin, createSession, dropSession, dropSessionsOf, hasPassword,
-  isEmpty, memberIdForToken, newId, openDb, readState, setPassword, stateVersion,
+  applyOps, checkLogin, createSession, dropSession, dropSessionsOf, employeeNoTaken, hasPassword,
+  isEmpty, memberIdForToken, mustChangePassword, newId, openDb, readState, setPassword, stateVersion,
 } from './db.js'
+
+const EMPLOYEE_NO = /^\d{6}$/
+const initialPasswordFor = (employeeNo) => `${employeeNo}1234!`
+const MIN_PASSWORD = 8
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -46,19 +50,24 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
     // 최초 1회: 파트와 파트장을 만든다 (구성원이 하나도 없을 때만 허용)
     'POST /api/setup': async (req, res) => {
       if (!isEmpty(db)) return json(res, 409, { error: '이미 초기화된 서버입니다.' })
-      const { partName, leaderName, password } = await readBody(req)
+      const { partName, leaderName, employeeNo } = await readBody(req)
       if (!partName?.trim() || !leaderName?.trim()) return json(res, 400, { error: '파트 이름과 파트장 이름이 필요합니다.' })
-      if (!password || password.length < 4) return json(res, 400, { error: '비밀번호는 4자 이상이어야 합니다.' })
+      const no = String(employeeNo ?? '').trim()
+      if (!EMPLOYEE_NO.test(no)) return json(res, 400, { error: '사번은 숫자 6자리입니다.' })
       const partId = newId()
       const memberId = newId()
       const now = new Date().toISOString()
       applyOps(db, [
         { op: 'upsert', collection: 'parts', id: partId, data: { id: partId, name: partName.trim(), createdAt: now } },
-        { op: 'upsert', collection: 'members', id: memberId, data: { id: memberId, partId, name: leaderName.trim(), role: 'LEADER' } },
+        { op: 'upsert', collection: 'members', id: memberId, data: { id: memberId, partId, name: leaderName.trim(), employeeNo: no, role: 'LEADER' } },
       ])
-      setPassword(db, memberId, password)
+      // 초기 비밀번호는 사번1234! — 첫 로그인에서 반드시 바꾼다
+      setPassword(db, memberId, initialPasswordFor(no), { mustChange: true })
       const session = createSession(db, memberId)
-      return json(res, 200, { token: session.token, memberId, partId })
+      return json(res, 200, {
+        token: session.token, memberId, partId,
+        mustChangePassword: true, initialPassword: initialPasswordFor(no),
+      })
     },
 
     // 로그인 가능한 구성원 목록 (이름만 — 비밀번호 유무 포함)
@@ -66,7 +75,8 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
       const state = readState(db)
       return json(res, 200, {
         members: state.members.map((m) => ({
-          id: m.id, partId: m.partId, name: m.name, role: m.role, hasPassword: m.hasPassword,
+          id: m.id, partId: m.partId, name: m.name, role: m.role,
+          employeeNo: m.employeeNo, hasPassword: m.hasPassword,
         })),
         parts: state.parts.map((p) => ({ id: p.id, name: p.name })),
       })
@@ -80,7 +90,7 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
       }
       if (!checkLogin(db, memberId, password)) return json(res, 401, { error: '비밀번호가 일치하지 않습니다.' })
       const session = createSession(db, memberId)
-      return json(res, 200, { token: session.token, memberId })
+      return json(res, 200, { token: session.token, memberId, mustChangePassword: mustChangePassword(db, memberId) })
     },
 
     'POST /api/auth/logout': async (req, res) => {
@@ -95,7 +105,11 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
     'GET /api/auth/me': async (_req, res, memberId) => json(res, 200, { memberId }),
 
     'GET /api/state': async (_req, res, memberId) =>
-      json(res, 200, { version: stateVersion(db), memberId, state: readState(db) }),
+      json(res, 200, {
+        version: stateVersion(db), memberId,
+        mustChangePassword: mustChangePassword(db, memberId),
+        state: readState(db),
+      }),
 
     // 변경분만 보낸다 — 서로 다른 항목을 고친 두 사람의 작업이 모두 남는다
     'POST /api/ops': async (req, res) => {
@@ -110,6 +124,45 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
       }
     },
 
+    // 구성원 추가 — 파트장만. 초기 비밀번호를 사번1234!로 자동 설정한다
+    'POST /api/members': async (req, res, actorId) => {
+      const { name, role, employeeNo } = await readBody(req)
+      const state = readState(db)
+      const actor = state.members.find((m) => m.id === actorId)
+      if (actor?.role !== 'LEADER') return json(res, 403, { error: '파트장만 구성원을 추가할 수 있습니다.' })
+      if (!name?.trim()) return json(res, 400, { error: '이름을 입력하세요.' })
+      const no = String(employeeNo ?? '').trim()
+      if (!EMPLOYEE_NO.test(no)) return json(res, 400, { error: '사번은 숫자 6자리입니다.' })
+      if (employeeNoTaken(db, no)) return json(res, 409, { error: `이미 등록된 사번입니다: ${no}` })
+      const memberId = newId()
+      applyOps(db, [{
+        op: 'upsert', collection: 'members', id: memberId,
+        data: { id: memberId, partId: actor.partId, name: name.trim(), employeeNo: no, role: role === 'LEADER' ? 'LEADER' : 'MEMBER' },
+      }])
+      setPassword(db, memberId, initialPasswordFor(no), { mustChange: true })
+      return json(res, 200, { memberId, initialPassword: initialPasswordFor(no) })
+    },
+
+    // 사번 변경 — 파트장만. 초기 비밀번호 상태면 새 사번 기준으로 다시 발급한다
+    'POST /api/members/employee-no': async (req, res, actorId) => {
+      const { memberId, employeeNo } = await readBody(req)
+      const state = readState(db)
+      const actor = state.members.find((m) => m.id === actorId)
+      const target = state.members.find((m) => m.id === memberId)
+      if (!target) return json(res, 404, { error: '구성원을 찾을 수 없습니다.' })
+      if (actor?.role !== 'LEADER' || actor.partId !== target.partId) {
+        return json(res, 403, { error: '파트장만 사번을 변경할 수 있습니다.' })
+      }
+      const no = String(employeeNo ?? '').trim()
+      if (!EMPLOYEE_NO.test(no)) return json(res, 400, { error: '사번은 숫자 6자리입니다.' })
+      if (employeeNoTaken(db, no, memberId)) return json(res, 409, { error: `이미 등록된 사번입니다: ${no}` })
+      applyOps(db, [{ op: 'upsert', collection: 'members', id: memberId, data: { ...target, employeeNo: no } }])
+      if (mustChangePassword(db, memberId) || !hasPassword(db, memberId)) {
+        setPassword(db, memberId, initialPasswordFor(no), { mustChange: true })
+      }
+      return json(res, 200, { ok: true, initialPassword: initialPasswordFor(no) })
+    },
+
     // 비밀번호 설정/해제: 본인 또는 파트장
     'POST /api/members/password': async (req, res, actorId) => {
       const { memberId, password } = await readBody(req)
@@ -120,11 +173,26 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
       const isSelf = actorId === memberId
       const isLeaderOfPart = actor?.role === 'LEADER' && actor.partId === target.partId
       if (!isSelf && !isLeaderOfPart) return json(res, 403, { error: '본인 또는 파트장만 변경할 수 있습니다.' })
-      if (password !== null && (!password || password.length < 4)) {
-        return json(res, 400, { error: '비밀번호는 4자 이상이어야 합니다.' })
+
+      if (!isSelf) {
+        // 파트장의 초기화 — 사번 기준 초기 비밀번호로 되돌리고 다시 강제 변경 상태로 둔다
+        if (!EMPLOYEE_NO.test(String(target.employeeNo ?? ''))) {
+          return json(res, 400, { error: '사번이 없는 계정입니다. 사번을 먼저 등록하세요.' })
+        }
+        const initial = initialPasswordFor(target.employeeNo)
+        setPassword(db, memberId, initial, { mustChange: true })
+        dropSessionsOf(db, memberId)
+        return json(res, 200, { ok: true, initialPassword: initial })
       }
-      setPassword(db, memberId, password)
-      if (!isSelf) dropSessionsOf(db, memberId) // 초기화 시 기존 세션 종료
+
+      // 본인 변경 — 규칙 검사 후 강제 변경 상태 해제
+      if (!password || password.length < MIN_PASSWORD) {
+        return json(res, 400, { error: `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.` })
+      }
+      if (target.employeeNo && password === initialPasswordFor(target.employeeNo)) {
+        return json(res, 400, { error: '초기 비밀번호와 다른 비밀번호로 바꿔주세요.' })
+      }
+      setPassword(db, memberId, password, { mustChange: false })
       return json(res, 200, { ok: true })
     },
   }

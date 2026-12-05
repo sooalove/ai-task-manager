@@ -4,6 +4,7 @@ import type { AppData, Repository } from '../data/repository'
 import { CorruptDataError, defaultSettings, emptyData } from '../data/repository'
 import { exportJson, importJson, LocalStorageRepository } from '../data/localStorageRepository'
 import { hashPassword } from '../data/auth'
+import { initialPasswordFor, validateEmployeeNo, validateNewPassword } from '../domain/employee'
 import { makeSeed } from '../data/seed'
 import { leafProgress } from '../domain/progress'
 import { instantiateTemplate, nextPeriod, refineTemplate, type Period, seriesOccurrences } from '../domain/recurrence'
@@ -131,7 +132,12 @@ export interface AppStore {
   login(memberId: ID, password?: string): Promise<ActionResult>
   logout(): void
   setPassword(memberId: ID, password: string | null): Promise<void>
-  addMember(name: string, role: Member['role']): void
+  addMember(name: string, role: Member['role'], employeeNo: string): ActionResult
+  setEmployeeNo(memberId: ID, employeeNo: string): ActionResult
+  /** 본인 비밀번호 변경 — 규칙 검사 후 강제 변경 상태 해제 */
+  changeOwnPassword(memberId: ID, password: string): Promise<ActionResult>
+  /** 파트장 초기화 — 사번1234!로 되돌리고 다시 강제 변경 상태로 */
+  resetPasswordToInitial(memberId: ID): Promise<ActionResult>
   removeMember(id: ID): void
   updateSettings(patch: Partial<PartSettings>): void
   /** 저장소를 교체하고 상태를 갈아끼운다 (서버 연결·원격 변경 수신용) */
@@ -302,13 +308,79 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
         })
       },
 
-      addMember(name, role) {
+      addMember(name, role, employeeNo) {
         const d = get().data
-        if (!d.currentPartId) return
+        if (!d.currentPartId) return { ok: false, error: '파트를 먼저 선택하세요.' }
+        if (!name.trim()) return { ok: false, error: '이름을 입력하세요.' }
+        const err = validateEmployeeNo(employeeNo)
+        if (err) return { ok: false, error: err }
+        const no = employeeNo.trim()
+        if (d.members.some((m) => m.employeeNo === no)) {
+          return { ok: false, error: `이미 등록된 사번입니다: ${no}` }
+        }
+        const id = newId()
         commit({
           ...d,
-          members: [...d.members, { id: newId(), partId: d.currentPartId, name, role }],
+          members: [...d.members, {
+            id, partId: d.currentPartId, name: name.trim(), employeeNo: no, role,
+            mustChangePassword: true, // 초기 비밀번호(사번1234!) 상태
+          }],
         })
+        // 단독 모드에서도 서버와 같은 초기 비밀번호 규칙을 적용한다
+        void hashPassword(initialPasswordFor(no)).then((h) => {
+          const cur = get().data
+          commit({
+            ...cur,
+            members: cur.members.map((m) => (m.id === id ? { ...m, passwordHash: h } : m)),
+          })
+        })
+        return { ok: true }
+      },
+
+      setEmployeeNo(memberId, employeeNo) {
+        const d = get().data
+        const err = validateEmployeeNo(employeeNo)
+        if (err) return { ok: false, error: err }
+        const no = employeeNo.trim()
+        if (d.members.some((m) => m.employeeNo === no && m.id !== memberId)) {
+          return { ok: false, error: `이미 등록된 사번입니다: ${no}` }
+        }
+        commit({
+          ...d,
+          members: d.members.map((m) => (m.id === memberId ? { ...m, employeeNo: no } : m)),
+        })
+        return { ok: true }
+      },
+
+      async changeOwnPassword(memberId, password) {
+        const d = get().data
+        const me = d.members.find((m) => m.id === memberId)
+        const err = validateNewPassword(password, me?.employeeNo)
+        if (err) return { ok: false, error: err }
+        const hash = await hashPassword(password)
+        const cur = get().data
+        commit({
+          ...cur,
+          members: cur.members.map((m) =>
+            (m.id === memberId ? { ...m, passwordHash: hash, mustChangePassword: false } : m)),
+        })
+        return { ok: true }
+      },
+
+      async resetPasswordToInitial(memberId) {
+        const d = get().data
+        const target = d.members.find((m) => m.id === memberId)
+        if (!target) return { ok: false, error: '구성원을 찾을 수 없습니다.' }
+        const err = validateEmployeeNo(target.employeeNo)
+        if (err) return { ok: false, error: '사번이 없는 계정입니다. 사번을 먼저 등록하세요.' }
+        const hash = await hashPassword(initialPasswordFor(target.employeeNo!))
+        const cur = get().data
+        commit({
+          ...cur,
+          members: cur.members.map((m) =>
+            (m.id === memberId ? { ...m, passwordHash: hash, mustChangePassword: true } : m)),
+        })
+        return { ok: true }
       },
 
       removeMember(id) {

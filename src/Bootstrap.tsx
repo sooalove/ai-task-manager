@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import App from './App'
 import { ServerLoginScreen } from './ui/ServerLoginScreen'
-import { getToken, probeServer, serverLogout, setServerMode, setToken } from './data/backend'
+import { ChangePasswordScreen } from './ui/ChangePasswordScreen'
+import { getToken, probeServer, serverLogout, serverSetPassword, setServerMode, setToken } from './data/backend'
 import { RemoteRepository } from './data/remoteRepository'
 import { useAppStore } from './store/useAppStore'
 
 type Phase =
   | { kind: 'loading' }
   | { kind: 'login'; empty: boolean }
+  | { kind: 'change-password'; memberId: string; name: string; employeeNo?: string }
   | { kind: 'ready'; mode: 'server' | 'local' }
 
 /**
@@ -36,6 +38,11 @@ export function Bootstrap() {
     try {
       const data = await repo.prime({})
       const me = data.members.find((m) => m.id === repo.memberId)
+      // 초기 비밀번호 상태면 바꾸기 전에는 들어갈 수 없다
+      if (repo.mustChangePassword && me) {
+        setPhase({ kind: 'change-password', memberId: me.id, name: me.name, employeeNo: me.employeeNo })
+        return
+      }
       store.attachRepository(repo, {
         ...data,
         loggedInMemberId: me?.id,
@@ -84,6 +91,22 @@ export function Bootstrap() {
   }
   if (phase.kind === 'login') {
     return <ServerLoginScreen empty={phase.empty} onReady={() => { setPhase({ kind: 'loading' }); void connect() }} />
+  }
+  if (phase.kind === 'change-password') {
+    return (
+      <ChangePasswordScreen
+        name={phase.name}
+        employeeNo={phase.employeeNo}
+        onSubmit={async (password) => {
+          await serverSetPassword(phase.memberId, password)
+          setPhase({ kind: 'loading' })
+          await connect()
+        }}
+        onCancel={() => {
+          void serverLogout().then(() => setPhase({ kind: 'login', empty: false }))
+        }}
+      />
+    )
   }
   return (
     <>

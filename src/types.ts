@@ -18,8 +18,14 @@ export interface Member {
   id: ID
   partId: ID
   name: string
+  /** 사번 6자리 — 계정의 필수 정보(식별 키는 id). 이름 변경·동명이인과 무관하게 사람을 가리킨다 */
+  employeeNo?: string
   role: 'LEADER' | 'MEMBER'
-  passwordHash?: string // 간이 로그인용 SHA-256 (보안 아님 — 실수 방지 수준)
+  passwordHash?: string // 단독 모드 전용 간이 해시 (서버 모드에서는 서버가 보관)
+  /** 초기 비밀번호 상태 — 첫 로그인에서 반드시 바꿔야 한다 */
+  mustChangePassword?: boolean
+  /** 서버 모드에서 내려오는 비밀번호 설정 여부 */
+  hasPassword?: boolean
 }
 
 // 구글 캘린더식 반복 규칙 — 주기(cycleType)의 단위를 interval 배수로 반복

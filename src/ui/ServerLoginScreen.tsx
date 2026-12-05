@@ -13,6 +13,7 @@ export function ServerLoginScreen({ empty, onReady }: { empty: boolean; onReady:
   // 첫 실행: 파트와 파트장을 만든다
   const [partName, setPartName] = useState('')
   const [leaderName, setLeaderName] = useState('')
+  const [employeeNo, setEmployeeNo] = useState('')
 
   useEffect(() => {
     if (empty) return
@@ -54,7 +55,7 @@ export function ServerLoginScreen({ empty, onReady }: { empty: boolean; onReady:
         className="flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault()
-          void run(() => serverSetup({ partName, leaderName, password }))
+          void run(() => serverSetup({ partName, leaderName, employeeNo }))
         }}
       >
         <label className="flex flex-col gap-1.5 text-sm">
@@ -66,9 +67,14 @@ export function ServerLoginScreen({ empty, onReady }: { empty: boolean; onReady:
           <input className="field py-2" value={leaderName} onChange={(e) => setLeaderName(e.target.value)} />
         </label>
         <label className="flex flex-col gap-1.5 text-sm">
-          <span className="field-label">비밀번호 (4자 이상)</span>
-          <input type="password" className="field py-2" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <span className="field-label">사번 (숫자 6자리)</span>
+          <input className="field py-2" inputMode="numeric" maxLength={6} value={employeeNo}
+            onChange={(e) => setEmployeeNo(e.target.value.replace(/\D/g, ''))} />
         </label>
+        <p className="m-0 text-xs leading-5 text-ink-faint">
+          초기 비밀번호는 <b>{employeeNo ? `${employeeNo}1234!` : '사번1234!'}</b> 로 설정되며,
+          첫 로그인에서 반드시 변경하게 됩니다.
+        </p>
         <button type="submit" className="btn btn-primary py-2 text-sm" disabled={busy}>
           {busy ? '만드는 중…' : '시작하기'}
         </button>
@@ -102,7 +108,10 @@ export function ServerLoginScreen({ empty, onReady }: { empty: boolean; onReady:
               m.role === 'LEADER' ? 'bg-accent text-white' : 'bg-accent-soft text-accent'}`}>
               {m.name.charAt(0)}
             </span>
-            <span className="flex-1 font-medium">{m.name}</span>
+            <span className="flex-1 font-medium">
+              {m.name}
+              {m.employeeNo && <span className="ml-1.5 font-mono text-xs text-ink-faint">{m.employeeNo}</span>}
+            </span>
             <span className="text-xs text-ink-faint">
               {m.role === 'LEADER' ? '파트장' : '파트원'}{m.hasPassword ? ' · 🔒' : ' · 비밀번호 미설정'}
             </span>
@@ -120,9 +129,15 @@ export function ServerLoginScreen({ empty, onReady }: { empty: boolean; onReady:
           <button type="submit" className="btn btn-primary py-2 text-sm" disabled={busy}>
             {busy ? '확인 중…' : '로그인'}
           </button>
-          {!selected.hasPassword && (
+          {!selected.hasPassword ? (
             <p className="text-xs text-ink-faint">
               아직 비밀번호가 없는 계정입니다. 파트장에게 초기 비밀번호 설정을 요청하세요.
+            </p>
+          ) : (
+            <p className="text-xs text-ink-faint">
+              처음이라면 초기 비밀번호
+              {selected.employeeNo ? <b> {selected.employeeNo}1234!</b> : <b> 사번1234!</b>}
+              를 입력하세요. 바로 새 비밀번호로 바꾸게 됩니다.
             </p>
           )}
         </form>

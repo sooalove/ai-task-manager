@@ -3,7 +3,7 @@ import type { CycleType } from '../../types'
 import { CYCLE_TYPES } from '../../types'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { CYCLE_LABEL } from '../format'
-import { isServerMode, serverSetPassword } from '../../data/backend'
+import { isServerMode, serverAddMember, serverSetEmployeeNo, serverSetPassword } from '../../data/backend'
 
 type Note = { text: string; tone: 'ok' | 'error' } | null
 
@@ -61,6 +61,7 @@ export function SettingsScreen() {
   const [newLeaderName, setNewLeaderName] = useState('')
   const [myPassword, setMyPassword] = useState('')
   const [newMemberName, setNewMemberName] = useState('')
+  const [newMemberNo, setNewMemberNo] = useState('')
   const [newMemberRole, setNewMemberRole] = useState<'LEADER' | 'MEMBER'>('MEMBER')
   const [newHoliday, setNewHoliday] = useState('')
   const [importText, setImportText] = useState('')
@@ -75,6 +76,32 @@ export function SettingsScreen() {
     Boolean(serverMode ? m?.hasPassword : m?.passwordHash)
   const changePassword = (memberId: string, password: string | null) =>
     serverMode ? serverSetPassword(memberId, password).then(() => undefined) : store.setPassword(memberId, password)
+
+  // 아래 세 가지는 서버 모드면 서버가, 단독 모드면 스토어가 같은 규칙으로 처리한다
+  const setEmployeeNo = async (memberId: string, employeeNo: string) => {
+    if (serverMode) { await serverSetEmployeeNo(memberId, employeeNo); return }
+    const r = store.setEmployeeNo(memberId, employeeNo)
+    if (!r.ok) throw new Error(r.error)
+  }
+  const resetPassword = async (memberId: string) => {
+    if (serverMode) { await serverSetPassword(memberId, null); return }
+    const r = await store.resetPasswordToInitial(memberId)
+    if (!r.ok) throw new Error(r.error)
+  }
+  const addMember = () => {
+    const name = newMemberName.trim()
+    const no = newMemberNo.trim()
+    const done = (text: string) => { setNewMemberName(''); setNewMemberNo(''); setPartNote({ text, tone: 'ok' }) }
+    if (serverMode) {
+      void serverAddMember({ name, employeeNo: no, role: newMemberRole })
+        .then((r) => done(`${name} 추가 — 초기 비밀번호는 ${r.initialPassword} 입니다.`))
+        .catch((e: unknown) => setPartNote({ text: e instanceof Error ? e.message : String(e), tone: 'error' }))
+      return
+    }
+    const r = store.addMember(name, newMemberRole, no)
+    if (!r.ok) { setPartNote({ text: r.error, tone: 'error' }); return }
+    done(`${name} 추가 — 초기 비밀번호는 ${no}1234! 입니다.`)
+  }
 
   if (!part) return <p className="text-sm text-ink-soft">파트가 없습니다. 아래에서 새 파트를 만드세요.</p>
 
@@ -120,25 +147,38 @@ export function SettingsScreen() {
         </div>
         <hr className="border-line" />
         {members.map((m) => (
-          <div key={m.id} className="flex items-center gap-2 text-sm">
-            <span className="flex-1 truncate font-medium">👤 {m.name}{m.id === me?.id ? ' (나)' : ''}</span>
+          <div key={m.id} className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="min-w-0 flex-1 truncate font-medium">
+              👤 {m.name}{m.id === me?.id ? ' (나)' : ''}
+              <span className="ml-1.5 font-mono text-xs text-ink-faint">
+                {m.employeeNo ?? '사번 미등록'}
+              </span>
+            </span>
             <span className="text-xs text-ink-faint">
-              {m.role === 'LEADER' ? '파트장' : '파트원'}{hasPw(m) ? ' · 🔒' : ''}
+              {m.role === 'LEADER' ? '파트장' : '파트원'}
+              {hasPw(m) ? (m.mustChangePassword ? ' · 🔑 초기 비밀번호' : ' · 🔒') : ''}
             </span>
             {me?.role === 'LEADER' && m.id !== me.id && (
-              serverMode ? (
+              <>
+                {!m.employeeNo && (
+                  <button className="text-xs font-medium text-risk-text underline-offset-2 hover:underline"
+                    onClick={() => {
+                      const no = window.prompt(`${m.name}의 사번을 입력하세요 (숫자 6자리)`)
+                      if (!no) return
+                      void setEmployeeNo(m.id, no)
+                        .then(() => setPartNote({ text: `${m.name}의 사번을 등록했습니다. 초기 비밀번호는 ${no}1234! 입니다.`, tone: 'ok' }))
+                        .catch((e: unknown) => setPartNote({ text: e instanceof Error ? e.message : String(e), tone: 'error' }))
+                    }}>사번 등록</button>
+                )}
                 <button className="text-xs font-medium text-doing-text underline-offset-2 hover:underline"
                   onClick={() => {
-                    const pw = window.prompt(`${m.name}의 새 비밀번호를 입력하세요 (4자 이상)`)
-                    if (!pw) return
-                    void changePassword(m.id, pw)
-                      .then(() => setPartNote({ text: `${m.name}의 비밀번호를 설정했습니다. 기존 로그인은 해제됩니다.`, tone: 'ok' }))
+                    if (!m.employeeNo) { setPartNote({ text: '사번을 먼저 등록하세요.', tone: 'error' }); return }
+                    if (!window.confirm(`${m.name}의 비밀번호를 초기값(${m.employeeNo}1234!)으로 되돌릴까요? 기존 로그인은 해제됩니다.`)) return
+                    void resetPassword(m.id)
+                      .then(() => setPartNote({ text: `${m.name}의 비밀번호를 ${m.employeeNo}1234! 로 초기화했습니다. 첫 로그인에서 변경하게 됩니다.`, tone: 'ok' }))
                       .catch((e: unknown) => setPartNote({ text: e instanceof Error ? e.message : String(e), tone: 'error' }))
-                  }}>비밀번호 {hasPw(m) ? '재설정' : '설정'}</button>
-              ) : hasPw(m) ? (
-                <button className="text-xs font-medium text-doing-text underline-offset-2 hover:underline"
-                  onClick={() => { void changePassword(m.id, null) }}>비밀번호 초기화</button>
-              ) : null
+                  }}>비밀번호 초기화</button>
+              </>
             )}
             {m.id !== me?.id && (
               <button className="text-xs font-medium text-risk-text underline-offset-2 hover:underline"
@@ -150,19 +190,22 @@ export function SettingsScreen() {
             )}
           </div>
         ))}
-        <div className="flex gap-2 text-sm">
-          <input className="field min-w-0 flex-1" placeholder="이름"
+        <div className="flex flex-wrap gap-2 text-sm">
+          <input className="field min-w-0 flex-1" placeholder="이름" aria-label="새 구성원 이름"
             value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} />
-          <select className="field" value={newMemberRole}
+          <input className="field w-28" placeholder="사번 6자리" aria-label="새 구성원 사번"
+            inputMode="numeric" maxLength={6}
+            value={newMemberNo} onChange={(e) => setNewMemberNo(e.target.value.replace(/\D/g, ''))} />
+          <select className="field" value={newMemberRole} aria-label="새 구성원 역할"
             onChange={(e) => setNewMemberRole(e.target.value as 'LEADER' | 'MEMBER')}>
             <option value="MEMBER">파트원</option>
             <option value="LEADER">파트장</option>
           </select>
-          <button className="btn btn-ghost shrink-0"
-            onClick={() => { if (newMemberName.trim()) { store.addMember(newMemberName.trim(), newMemberRole); setNewMemberName('') } }}>
-            추가
-          </button>
+          <button className="btn btn-ghost shrink-0" onClick={addMember}>추가</button>
         </div>
+        <p className="text-xs leading-5 text-ink-faint">
+          추가하면 초기 비밀번호가 <b>사번1234!</b> 로 자동 설정됩니다. 본인이 첫 로그인에서 반드시 바꾸게 됩니다.
+        </p>
         <Notice note={partNote} />
       </Section>
 

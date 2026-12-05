@@ -18,12 +18,13 @@ const api = (base, path, opts = {}) => fetch(`${base}${path}`, {
 beforeEach(async () => { ctx = await start() })
 afterEach(async () => { await new Promise((r) => ctx.server.close(r)) })
 
-async function setup(base, password = 'pw1234') {
+async function setup(base, employeeNo = '100001') {
   const r = await api(base, '/api/setup', {
-    method: 'POST', body: { partName: '데이터파트', leaderName: '김파트장', password },
+    method: 'POST', body: { partName: '데이터파트', leaderName: '김파트장', employeeNo },
   })
   return { res: r, body: await r.json() }
 }
+const initialPw = (no) => `${no}1234!`
 
 describe('서버 초기화와 로그인', () => {
   it('빈 서버는 setup으로 파트·파트장을 만들고 토큰을 준다', async () => {
@@ -42,14 +43,25 @@ describe('서버 초기화와 로그인', () => {
     expect(again.res.status).toBe(409)
   })
 
-  it('비밀번호가 맞아야 로그인된다', async () => {
+  it('초기 비밀번호는 사번1234! 이고 첫 로그인은 변경을 요구한다', async () => {
     const { base } = ctx
-    const { body } = await setup(base, 'secret1')
+    const { body } = await setup(base, '100001')
+    expect(body.mustChangePassword).toBe(true)
     const bad = await api(base, '/api/auth/login', { method: 'POST', body: { memberId: body.memberId, password: 'wrong' } })
     expect(bad.status).toBe(401)
-    const ok = await api(base, '/api/auth/login', { method: 'POST', body: { memberId: body.memberId, password: 'secret1' } })
+    const ok = await api(base, '/api/auth/login', { method: 'POST', body: { memberId: body.memberId, password: initialPw('100001') } })
     expect(ok.status).toBe(200)
-    expect((await ok.json()).token).toBeDefined()
+    const loggedIn = await ok.json()
+    expect(loggedIn.mustChangePassword).toBe(true)
+  })
+
+  it('사번은 숫자 6자리여야 setup이 된다', async () => {
+    const { base } = ctx
+    const r = await api(base, '/api/setup', {
+      method: 'POST', body: { partName: 'p', leaderName: 'l', employeeNo: '12ab56' },
+    })
+    expect(r.status).toBe(400)
+    expect((await r.json()).error).toMatch(/숫자 6자리/)
   })
 
   it('토큰 없이는 상태를 읽을 수 없다', async () => {
@@ -121,53 +133,156 @@ describe('공유 상태 동기화', () => {
   })
 })
 
-describe('비밀번호 관리', () => {
-  it('파트장은 파트원 비밀번호를 설정하고 그 세션을 끊는다', async () => {
+describe('사번과 초기 비밀번호', () => {
+  async function leaderCtx() {
     const { base } = ctx
-    const { body } = await setup(base)
-    const auth = { authorization: `Bearer ${body.token}` }
-    const memberId = 'm2'
-    await api(base, '/api/ops', {
-      method: 'POST', headers: auth,
-      body: { ops: [{ op: 'upsert', collection: 'members', id: memberId, data: { id: memberId, partId: body.partId, name: '박대리', role: 'MEMBER' } }] },
+    const { body } = await setup(base, '100001')
+    return { base, leader: body, auth: { authorization: `Bearer ${body.token}` } }
+  }
+
+  it('파트장이 사번으로 구성원을 추가하면 초기 비밀번호가 자동 발급된다', async () => {
+    const { base, auth } = await leaderCtx()
+    const r = await api(base, '/api/members', {
+      method: 'POST', headers: auth, body: { name: '박대리', employeeNo: '200002' },
     })
-    // 비밀번호 전에는 로그인 불가
-    expect((await api(base, '/api/auth/login', { method: 'POST', body: { memberId, password: 'x' } })).status).toBe(403)
+    expect(r.status).toBe(200)
+    const made = await r.json()
+    expect(made.initialPassword).toBe('2000021234!')
 
-    await api(base, '/api/members/password', { method: 'POST', headers: auth, body: { memberId, password: 'init1234' } })
-    const login = await api(base, '/api/auth/login', { method: 'POST', body: { memberId, password: 'init1234' } })
+    const login = await api(base, '/api/auth/login', {
+      method: 'POST', body: { memberId: made.memberId, password: '2000021234!' },
+    })
     expect(login.status).toBe(200)
-    const memberToken = (await login.json()).token
-
-    // 파트장이 초기화하면 기존 세션이 끊긴다
-    await api(base, '/api/members/password', { method: 'POST', headers: auth, body: { memberId, password: 'reset999' } })
-    const afterReset = await api(base, '/api/state', { headers: { authorization: `Bearer ${memberToken}` } })
-    expect(afterReset.status).toBe(401)
+    expect((await login.json()).mustChangePassword).toBe(true)
   })
 
-  it('남의 비밀번호는 파트장이 아니면 바꿀 수 없다', async () => {
-    const { base } = ctx
-    const { body } = await setup(base)
-    const leaderAuth = { authorization: `Bearer ${body.token}` }
-    await api(base, '/api/ops', {
-      method: 'POST', headers: leaderAuth,
-      body: { ops: [
-        { op: 'upsert', collection: 'members', id: 'm2', data: { id: 'm2', partId: body.partId, name: '박대리', role: 'MEMBER' } },
-        { op: 'upsert', collection: 'members', id: 'm3', data: { id: 'm3', partId: body.partId, name: '최사원', role: 'MEMBER' } },
-      ] },
-    })
-    await api(base, '/api/members/password', { method: 'POST', headers: leaderAuth, body: { memberId: 'm2', password: 'pw2222' } })
-    const m2 = await (await api(base, '/api/auth/login', { method: 'POST', body: { memberId: 'm2', password: 'pw2222' } })).json()
-    const r = await api(base, '/api/members/password', {
-      method: 'POST', headers: { authorization: `Bearer ${m2.token}` }, body: { memberId: 'm3', password: 'hack1234' },
+  it('사번이 중복되면 거부한다', async () => {
+    const { base, auth } = await leaderCtx()
+    await api(base, '/api/members', { method: 'POST', headers: auth, body: { name: '박대리', employeeNo: '200002' } })
+    const dup = await api(base, '/api/members', { method: 'POST', headers: auth, body: { name: '최사원', employeeNo: '200002' } })
+    expect(dup.status).toBe(409)
+  })
+
+  it('사번 형식이 틀리면 구성원을 만들지 않는다', async () => {
+    const { base, auth } = await leaderCtx()
+    const r = await api(base, '/api/members', { method: 'POST', headers: auth, body: { name: '박대리', employeeNo: '20002' } })
+    expect(r.status).toBe(400)
+    const state = await (await api(base, '/api/state', { headers: auth })).json()
+    expect(state.state.members).toHaveLength(1)
+  })
+
+  it('파트원은 구성원을 추가할 수 없다', async () => {
+    const { base, auth } = await leaderCtx()
+    const made = await (await api(base, '/api/members', {
+      method: 'POST', headers: auth, body: { name: '박대리', employeeNo: '200002' },
+    })).json()
+    const login = await (await api(base, '/api/auth/login', {
+      method: 'POST', body: { memberId: made.memberId, password: made.initialPassword },
+    })).json()
+    const r = await api(base, '/api/members', {
+      method: 'POST', headers: { authorization: `Bearer ${login.token}` },
+      body: { name: '최사원', employeeNo: '300003' },
     })
     expect(r.status).toBe(403)
   })
 
+  it('본인이 비밀번호를 바꾸면 강제 변경 상태가 풀린다', async () => {
+    const { base, auth } = await leaderCtx()
+    const made = await (await api(base, '/api/members', {
+      method: 'POST', headers: auth, body: { name: '박대리', employeeNo: '200002' },
+    })).json()
+    const login = await (await api(base, '/api/auth/login', {
+      method: 'POST', body: { memberId: made.memberId, password: made.initialPassword },
+    })).json()
+    const myAuth = { authorization: `Bearer ${login.token}` }
+
+    const ok = await api(base, '/api/members/password', {
+      method: 'POST', headers: myAuth, body: { memberId: made.memberId, password: 'newsecret123' },
+    })
+    expect(ok.status).toBe(200)
+    const state = await (await api(base, '/api/state', { headers: myAuth })).json()
+    expect(state.mustChangePassword).toBe(false)
+  })
+
+  it('초기 비밀번호 그대로 또는 8자 미만으로는 바꿀 수 없다', async () => {
+    const { base, auth } = await leaderCtx()
+    const made = await (await api(base, '/api/members', {
+      method: 'POST', headers: auth, body: { name: '박대리', employeeNo: '200002' },
+    })).json()
+    const login = await (await api(base, '/api/auth/login', {
+      method: 'POST', body: { memberId: made.memberId, password: made.initialPassword },
+    })).json()
+    const myAuth = { authorization: `Bearer ${login.token}` }
+
+    const same = await api(base, '/api/members/password', {
+      method: 'POST', headers: myAuth, body: { memberId: made.memberId, password: made.initialPassword },
+    })
+    expect(same.status).toBe(400)
+    expect((await same.json()).error).toMatch(/초기 비밀번호/)
+
+    const short = await api(base, '/api/members/password', {
+      method: 'POST', headers: myAuth, body: { memberId: made.memberId, password: 'short12' },
+    })
+    expect(short.status).toBe(400)
+  })
+
+  it('파트장 초기화는 사번1234!로 되돌리고 그 사람 세션을 끊는다', async () => {
+    const { base, auth } = await leaderCtx()
+    const made = await (await api(base, '/api/members', {
+      method: 'POST', headers: auth, body: { name: '박대리', employeeNo: '200002' },
+    })).json()
+    const login = await (await api(base, '/api/auth/login', {
+      method: 'POST', body: { memberId: made.memberId, password: made.initialPassword },
+    })).json()
+    const myAuth = { authorization: `Bearer ${login.token}` }
+    await api(base, '/api/members/password', { method: 'POST', headers: myAuth, body: { memberId: made.memberId, password: 'newsecret123' } })
+
+    const reset = await api(base, '/api/members/password', { method: 'POST', headers: auth, body: { memberId: made.memberId } })
+    expect(reset.status).toBe(200)
+    expect((await reset.json()).initialPassword).toBe('2000021234!')
+    // 기존 세션 종료
+    expect((await api(base, '/api/state', { headers: myAuth })).status).toBe(401)
+    // 초기 비밀번호로 다시 로그인 → 또 변경 요구
+    const again = await (await api(base, '/api/auth/login', {
+      method: 'POST', body: { memberId: made.memberId, password: '2000021234!' },
+    })).json()
+    expect(again.mustChangePassword).toBe(true)
+  })
+
+  it('남의 비밀번호는 파트장이 아니면 건드릴 수 없다', async () => {
+    const { base, auth } = await leaderCtx()
+    const park = await (await api(base, '/api/members', { method: 'POST', headers: auth, body: { name: '박대리', employeeNo: '200002' } })).json()
+    const choi = await (await api(base, '/api/members', { method: 'POST', headers: auth, body: { name: '최사원', employeeNo: '300003' } })).json()
+    const login = await (await api(base, '/api/auth/login', { method: 'POST', body: { memberId: park.memberId, password: park.initialPassword } })).json()
+    const r = await api(base, '/api/members/password', {
+      method: 'POST', headers: { authorization: `Bearer ${login.token}` },
+      body: { memberId: choi.memberId, password: 'hacked12345' },
+    })
+    expect(r.status).toBe(403)
+  })
+
+  it('파트장이 사번을 바꾸면 초기 비밀번호도 새 사번 기준으로 다시 발급된다', async () => {
+    const { base, auth } = await leaderCtx()
+    const made = await (await api(base, '/api/members', { method: 'POST', headers: auth, body: { name: '박대리', employeeNo: '200002' } })).json()
+    const r = await api(base, '/api/members/employee-no', {
+      method: 'POST', headers: auth, body: { memberId: made.memberId, employeeNo: '209999' },
+    })
+    expect(r.status).toBe(200)
+    const login = await api(base, '/api/auth/login', { method: 'POST', body: { memberId: made.memberId, password: '2099991234!' } })
+    expect(login.status).toBe(200)
+  })
+
+  it('ops로 들어오는 사번도 형식을 검사한다', async () => {
+    const { base, auth } = await leaderCtx()
+    const r = await api(base, '/api/ops', {
+      method: 'POST', headers: auth,
+      body: { ops: [{ op: 'upsert', collection: 'members', id: 'x', data: { id: 'x', name: '이상', employeeNo: 'abc' } }] },
+    })
+    expect(r.status).toBe(400)
+  })
+
   it('로그아웃하면 토큰이 무효가 된다', async () => {
-    const { base } = ctx
-    const { body } = await setup(base)
-    const auth = { authorization: `Bearer ${body.token}` }
+    const { base, auth } = await leaderCtx()
     await api(base, '/api/auth/logout', { method: 'POST', headers: auth })
     expect((await api(base, '/api/state', { headers: auth })).status).toBe(401)
   })

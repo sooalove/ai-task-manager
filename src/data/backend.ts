@@ -10,6 +10,7 @@ export interface ServerMember {
   id: string
   partId: string
   name: string
+  employeeNo?: string
   role: 'LEADER' | 'MEMBER'
   hasPassword: boolean
 }
@@ -51,8 +52,8 @@ export async function probeServer(): Promise<{ available: boolean; empty: boolea
 export const fetchRoster = () =>
   call<{ members: ServerMember[]; parts: { id: string; name: string }[] }>('/api/members', { auth: false })
 
-export async function serverSetup(input: { partName: string; leaderName: string; password: string }) {
-  const r = await call<{ token: string; memberId: string; partId: string }>('/api/setup', {
+export async function serverSetup(input: { partName: string; leaderName: string; employeeNo: string }) {
+  const r = await call<{ token: string; memberId: string; partId: string; mustChangePassword: boolean }>('/api/setup', {
     method: 'POST', auth: false, body: JSON.stringify(input),
   })
   setToken(r.token)
@@ -60,7 +61,7 @@ export async function serverSetup(input: { partName: string; leaderName: string;
 }
 
 export async function serverLogin(memberId: string, password: string) {
-  const r = await call<{ token: string; memberId: string }>('/api/auth/login', {
+  const r = await call<{ token: string; memberId: string; mustChangePassword: boolean }>('/api/auth/login', {
     method: 'POST', auth: false, body: JSON.stringify({ memberId, password }),
   })
   setToken(r.token)
@@ -71,7 +72,20 @@ export async function serverLogout() {
   try { await call('/api/auth/logout', { method: 'POST' }) } finally { setToken(null) }
 }
 
+/** 비밀번호 — password가 null이면 파트장 초기화(사번1234!로 되돌림) */
 export const serverSetPassword = (memberId: string, password: string | null) =>
-  call<{ ok: true }>('/api/members/password', { method: 'POST', body: JSON.stringify({ memberId, password }) })
+  call<{ ok: true; initialPassword?: string }>('/api/members/password', {
+    method: 'POST', body: JSON.stringify({ memberId, password }),
+  })
+
+export const serverAddMember = (input: { name: string; employeeNo: string; role: 'LEADER' | 'MEMBER' }) =>
+  call<{ memberId: string; initialPassword: string }>('/api/members', {
+    method: 'POST', body: JSON.stringify(input),
+  })
+
+export const serverSetEmployeeNo = (memberId: string, employeeNo: string) =>
+  call<{ ok: true; initialPassword: string }>('/api/members/employee-no', {
+    method: 'POST', body: JSON.stringify({ memberId, employeeNo }),
+  })
 
 export const fetchMe = () => call<{ memberId: string }>('/api/auth/me')

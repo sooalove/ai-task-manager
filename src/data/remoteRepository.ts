@@ -80,6 +80,8 @@ export class RemoteRepository implements Repository {
   private poller: ReturnType<typeof setInterval> | null = null
   /** 서버가 알려준 내 구성원 id */
   memberId: string | undefined
+  /** 초기 비밀번호 상태 — 첫 로그인에서 변경해야 한다 */
+  mustChangePassword = false
 
   constructor(private opts: RemoteOptions) {}
 
@@ -93,9 +95,12 @@ export class RemoteRepository implements Repository {
     const res = await fetch(this.url('/api/state'), { headers: this.headers() })
     if (res.status === 401) { this.opts.onUnauthorized?.(); throw new Error('로그인이 필요합니다.') }
     if (!res.ok) throw new Error(`상태를 불러오지 못했습니다 (${res.status})`)
-    const body = await res.json() as { version: number; memberId?: string; state: Partial<AppData> }
+    const body = await res.json() as {
+      version: number; memberId?: string; mustChangePassword?: boolean; state: Partial<AppData>
+    }
     this.version = body.version
     this.memberId = body.memberId
+    this.mustChangePassword = Boolean(body.mustChangePassword)
     this.cache = mergeState(body.state, session)
     this.pushed = this.cache
     return this.cache

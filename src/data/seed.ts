@@ -17,10 +17,10 @@ export function makeSeed(todayISO: string): AppData {
   const deploy = id()
 
   const members: Member[] = [
-    { id: leader, partId: dataPart, name: '김파트장', role: 'LEADER' },
-    { id: park, partId: dataPart, name: '박대리', role: 'MEMBER' },
-    { id: choi, partId: dataPart, name: '최사원', role: 'MEMBER' },
-    { id: crmLead, partId: crmPart, name: '이팀장', role: 'LEADER' },
+    { id: leader, partId: dataPart, name: '김파트장', employeeNo: '100001', role: 'LEADER' },
+    { id: park, partId: dataPart, name: '박대리', employeeNo: '200002', role: 'MEMBER' },
+    { id: choi, partId: dataPart, name: '최사원', employeeNo: '300003', role: 'MEMBER' },
+    { id: crmLead, partId: crmPart, name: '이팀장', employeeNo: '400004', role: 'LEADER' },
   ]
 
   const tasks: Task[] = [

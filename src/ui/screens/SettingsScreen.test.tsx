@@ -41,22 +41,53 @@ describe('SettingsScreen 로그인 연동', () => {
     expect(removeButtons).toHaveLength(2)
   })
 
-  it('파트장은 비밀번호 설정된 구성원을 초기화할 수 있다', async () => {
+  it('파트장이 초기화하면 사번1234!로 되돌아가고 다시 변경 대상이 된다', async () => {
     loginAs('김파트장')
     const d = useAppStore.getState().data
     const park = d.members.find((m) => m.name === '박대리')!
     useAppStore.setState({
       data: {
         ...d,
-        members: d.members.map((m) => (m.id === park.id ? { ...m, passwordHash: 'abc' } : m)),
+        members: d.members.map((m) =>
+          (m.id === park.id ? { ...m, passwordHash: 'abc', mustChangePassword: false } : m)),
       },
     })
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
     render(<SettingsScreen />)
-    fireEvent.click(screen.getByText('비밀번호 초기화'))
+    fireEvent.click(screen.getAllByText('비밀번호 초기화')[0])
     await waitFor(() => {
       const m = useAppStore.getState().data.members.find((x) => x.id === park.id)!
-      expect(m.passwordHash).toBeUndefined()
+      expect(m.mustChangePassword).toBe(true)
+      expect(m.passwordHash).not.toBe('abc') // 사번1234! 해시로 교체
     })
+    confirmSpy.mockRestore()
+  })
+
+  it('구성원 추가는 사번 6자리를 요구하고, 초기 비밀번호를 안내한다', () => {
+    loginAs('김파트장')
+    render(<SettingsScreen />)
+    fireEvent.change(screen.getByLabelText('새 구성원 이름'), { target: { value: '신입' } })
+    fireEvent.change(screen.getByLabelText('새 구성원 사번'), { target: { value: '12345' } })
+    fireEvent.click(screen.getByText('추가'))
+    expect(screen.getByText(/사번은 숫자 6자리입니다/)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('새 구성원 사번'), { target: { value: '555555' } })
+    fireEvent.click(screen.getByText('추가'))
+    expect(screen.getByText(/초기 비밀번호는 5555551234! 입니다/)).toBeInTheDocument()
+
+    const made = useAppStore.getState().data.members.find((m) => m.name === '신입')!
+    expect(made.employeeNo).toBe('555555')
+    expect(made.mustChangePassword).toBe(true)
+  })
+
+  it('이미 쓰는 사번은 거부한다', () => {
+    loginAs('김파트장')
+    render(<SettingsScreen />)
+    fireEvent.change(screen.getByLabelText('새 구성원 이름'), { target: { value: '중복' } })
+    fireEvent.change(screen.getByLabelText('새 구성원 사번'), { target: { value: '200002' } }) // 박대리
+    fireEvent.click(screen.getByText('추가'))
+    expect(screen.getByText(/이미 등록된 사번입니다/)).toBeInTheDocument()
+    expect(useAppStore.getState().data.members.some((m) => m.name === '중복')).toBe(false)
   })
 
   it('새 파트는 파트장 이름과 함께 만든다', () => {
