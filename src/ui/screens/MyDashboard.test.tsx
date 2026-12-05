@@ -1,4 +1,4 @@
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, fireEvent, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSeed } from '../../data/seed'
 import { useAppStore } from '../../store/useAppStore'
@@ -285,5 +285,37 @@ describe('계층 표시 · 기간 단위 전환', () => {
     render(<MyDashboard />)
     fireEvent.click(screen.getByRole('button', { name: '일' }))
     expect(screen.getByText('2026-12-09 (수)')).toBeInTheDocument()
+  })
+})
+
+describe('바와 제목 분리', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    const d = makeSeed('2026-12-09')
+    const park = d.members.find((m) => m.name === '박대리')!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: park.id, currentMemberId: park.id, currentPartId: park.partId },
+      loadError: false,
+    })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('바 안에는 공수·진행률만, 제목은 바 밖에 따로 보인다', () => {
+    const me = useAppStore.getState().data.loggedInMemberId!
+    const r = useAppStore.getState().createTask({
+      title: '분리 확인', cycleType: 'SINGLE', assigneeId: me,
+      startDate: '2026-12-07', endDate: '2026-12-08',
+      estimatedHours: 2, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    render(<MyDashboard />)
+    const bar = within(screen.getByTestId(`bar-drag-${r.id}`)).getByRole('button')
+    expect(bar).not.toHaveTextContent('분리 확인')
+    expect(bar).toHaveTextContent('2.0h · 0%')
+    expect(screen.getAllByText('분리 확인').length).toBeGreaterThan(0)
   })
 })

@@ -9,22 +9,22 @@ import { effortOutlook } from '../../domain/effort'
 const LOOK = {
   done: {
     frame: 'border-line border-l-line bg-surface',
-    fill: 'bg-ink/4',
+    fill: 'bg-ink/15',
     text: 'text-ink-faint line-through decoration-ink-faint/60',
   },
   risk: {
     frame: 'border-risk/25 border-l-risk bg-risk-soft',
-    fill: 'bg-risk/15',
+    fill: 'bg-risk/40',
     text: 'text-risk-text',
   },
   doing: {
     frame: 'border-doing/20 border-l-doing bg-doing-soft',
-    fill: 'bg-doing/14',
+    fill: 'bg-doing/40',
     text: 'text-doing-text',
   },
   todo: {
     frame: 'border-todo/25 border-l-todo bg-todo-soft',
-    fill: 'bg-todo/14',
+    fill: 'bg-todo/35',
     text: 'text-todo-text',
   },
 } as const
@@ -63,8 +63,8 @@ export function TaskBar({ view, days, todayISO, settings, onClick }: {
         {state !== 'done' && progress > 0 && (
           <span aria-hidden className={`absolute inset-y-0 left-0 -z-10 ${look.fill}`} style={{ width: `${progress}%` }} />
         )}
-        <span className={`block truncate px-2 py-[5px] font-medium ${look.text}`}>
-          {view.task.title} ({fmtH(view.estimatedHours)} · {view.progress}%{effortNote})
+        <span className={`block truncate px-2 py-[5px] font-semibold ${look.text}`}>
+          {fmtH(view.estimatedHours)} · {view.progress}%{effortNote}
         </span>
       </button>
     </div>

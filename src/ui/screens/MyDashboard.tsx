@@ -105,6 +105,12 @@ export function MyDashboard() {
 
   const renderLeaf = (v: TaskView) => (
     <div key={v.task.id}>
+      <button
+        className={`mt-1 block max-w-full truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
+          v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : 'text-ink'
+        }`}
+        onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
+      >{v.task.title}</button>
       <div
         data-testid={`bar-drag-${v.task.id}`}
         draggable

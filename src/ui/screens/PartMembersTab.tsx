@@ -151,6 +151,12 @@ export function PartMembersTab() {
               {mine.length > 0 && <div className="border-b border-line bg-surface px-3 py-1.5 last:border-b-0" style={{ gridColumn: '1 / -1' }}>
                 {mine.map((v) => (
                   <div key={v.task.id} className="flex items-center gap-1.5">
+                    <button
+                      className={`w-[200px] shrink-0 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
+                        v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : ''
+                      }`}
+                      onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}
+                    >{v.task.title}</button>
                     <div className="min-w-0 flex-1">
                       <TaskBar view={v} days={pd.days} todayISO={today} settings={settings}
                         onClick={() => setModal({ mode: 'edit', taskId: v.task.id })} />
