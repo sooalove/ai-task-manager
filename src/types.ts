@@ -123,6 +123,35 @@ export interface TaskTemplate {
   updatedAt: string
 }
 
+// ── 개선 요청 게시판 (기능개선·오류 수집)
+export const FEEDBACK_STATUSES = ['REQUESTED', 'PLANNED', 'APPLIED', 'CLOSED'] as const
+/** 요청 → 적용 대상 → 적용, 또는 종료 */
+export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number]
+
+export type FeedbackCategory = 'IMPROVEMENT' | 'BUG'
+
+export interface FeedbackReply {
+  id: ID
+  authorId?: ID
+  authorName: string // 당시 이름 스냅샷 (구성원이 지워져도 남도록)
+  body: string
+  createdAt: string
+}
+
+export interface FeedbackPost {
+  id: ID
+  partId: ID
+  category: FeedbackCategory
+  title: string
+  body: string
+  status: FeedbackStatus
+  authorId?: ID
+  authorName: string
+  replies: FeedbackReply[]
+  createdAt: string
+  updatedAt: string
+}
+
 export type CapacityLabel = '연차' | '반차' | '기타'
 
 export interface CapacityOverride {

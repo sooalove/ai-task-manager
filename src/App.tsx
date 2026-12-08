@@ -6,6 +6,7 @@ import { MyDashboard } from './ui/screens/MyDashboard'
 import { PartOverview } from './ui/screens/PartOverview'
 import { TemplatesScreen } from './ui/screens/TemplatesScreen'
 import { SettingsScreen } from './ui/screens/SettingsScreen'
+import { FeedbackWidget } from './ui/feedback/FeedbackWidget'
 import { resetSessionView } from './ui/usePeriod'
 
 const NAV = [
@@ -122,6 +123,7 @@ export default function App({ serverMode = false }: { serverMode?: boolean } = {
         {screen === 'templates' && <TemplatesScreen />}
         {screen === 'settings' && <SettingsScreen />}
       </main>
+      <FeedbackWidget />
     </div>
   )
 }

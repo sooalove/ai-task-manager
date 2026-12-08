@@ -11,7 +11,8 @@ import { instantiateTemplate, nextPeriod, refineTemplate, type Period, seriesOcc
 import { divideHours, splitPeriod } from '../domain/effort'
 import { validateFieldDef } from '../domain/customFields'
 import type {
-  CapacityLabel, ChecklistItem, CustomField, CycleType, ID, Member,
+  CapacityLabel, ChecklistItem, CustomField, CycleType, FeedbackCategory, FeedbackPost,
+  FeedbackReply, FeedbackStatus, ID, Member,
   PartSettings, RecurrenceRule, Task, TaskStatus, TaskTemplate, TemplateChild, TemplateRevision,
 } from '../types'
 
@@ -118,6 +119,7 @@ export function partData(data: AppData) {
     templates: data.templates.filter((t) => t.partId === partId),
     overrides: data.capacityOverrides.filter((c) => c.partId === partId),
     settings: data.settings.find((s) => s.partId === partId) ?? defaultSettings(partId ?? ''),
+    feedback: data.feedback.filter((f) => f.partId === partId),
   }
 }
 
@@ -166,6 +168,12 @@ export interface AppStore {
   /** TASK(하위 포함)를 템플릿으로 등록하거나, 출처 템플릿에 변경사항을 반영한다 */
   saveTemplateFromTask(taskId: ID, opts?: { asNew?: boolean; title?: string }): TemplateSaveResult
   deleteTemplate(id: ID): void
+  /** 개선 요청 게시판 — 작성·답글은 누구나, 상태 변경은 파트장만 */
+  createFeedback(input: { category: FeedbackCategory; title: string; body: string }): CreateResult
+  addFeedbackReply(postId: ID, body: string): ActionResult
+  setFeedbackStatus(postId: ID, status: FeedbackStatus): ActionResult
+  deleteFeedback(postId: ID): ActionResult
+  deleteFeedbackReply(postId: ID, replyId: ID): ActionResult
   exportData(): string
   importData(text: string): ActionResult
 }
@@ -922,6 +930,85 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
       deleteTemplate(id) {
         const d = get().data
         commit({ ...d, templates: d.templates.filter((t) => t.id !== id) })
+      },
+
+      // ── 개선 요청 게시판 (파트장 전용 제한은 TASK처럼 스토어·UI 계층에서 지킨다)
+      createFeedback(input) {
+        const d = get().data
+        const me = d.members.find((m) => m.id === d.loggedInMemberId)
+        if (!me) return { ok: false, error: '로그인이 필요합니다.' }
+        if (!input.title.trim()) return { ok: false, error: '제목을 입력하세요.' }
+        if (!input.body.trim()) return { ok: false, error: '내용을 입력하세요.' }
+        const id = newId()
+        const post: FeedbackPost = {
+          id, partId: me.partId, category: input.category,
+          title: input.title.trim(), body: input.body.trim(),
+          status: 'REQUESTED', authorId: me.id, authorName: me.name,
+          replies: [], createdAt: nowISO(), updatedAt: nowISO(),
+        }
+        commit({ ...d, feedback: [...d.feedback, post] })
+        return { ok: true, id }
+      },
+
+      addFeedbackReply(postId, body) {
+        const d = get().data
+        const me = d.members.find((m) => m.id === d.loggedInMemberId)
+        if (!me) return { ok: false, error: '로그인이 필요합니다.' }
+        if (!body.trim()) return { ok: false, error: '답글 내용을 입력하세요.' }
+        if (!d.feedback.some((f) => f.id === postId)) return { ok: false, error: '글을 찾을 수 없습니다.' }
+        const reply: FeedbackReply = {
+          id: newId(), authorId: me.id, authorName: me.name, body: body.trim(), createdAt: nowISO(),
+        }
+        commit({
+          ...d,
+          feedback: d.feedback.map((f) =>
+            (f.id === postId ? { ...f, replies: [...f.replies, reply], updatedAt: nowISO() } : f)),
+        })
+        return { ok: true }
+      },
+
+      setFeedbackStatus(postId, status) {
+        const d = get().data
+        const me = d.members.find((m) => m.id === d.loggedInMemberId)
+        const post = d.feedback.find((f) => f.id === postId)
+        if (!post) return { ok: false, error: '글을 찾을 수 없습니다.' }
+        if (me?.role !== 'LEADER' || me.partId !== post.partId) {
+          return { ok: false, error: '상태는 파트장만 변경할 수 있습니다.' }
+        }
+        commit({
+          ...d,
+          feedback: d.feedback.map((f) => (f.id === postId ? { ...f, status, updatedAt: nowISO() } : f)),
+        })
+        return { ok: true }
+      },
+
+      deleteFeedback(postId) {
+        const d = get().data
+        const me = d.members.find((m) => m.id === d.loggedInMemberId)
+        const post = d.feedback.find((f) => f.id === postId)
+        if (!post) return { ok: false, error: '글을 찾을 수 없습니다.' }
+        const isAuthor = Boolean(me && post.authorId === me.id)
+        const isLeader = me?.role === 'LEADER' && me.partId === post.partId
+        if (!isAuthor && !isLeader) return { ok: false, error: '작성자 또는 파트장만 삭제할 수 있습니다.' }
+        commit({ ...d, feedback: d.feedback.filter((f) => f.id !== postId) })
+        return { ok: true }
+      },
+
+      deleteFeedbackReply(postId, replyId) {
+        const d = get().data
+        const me = d.members.find((m) => m.id === d.loggedInMemberId)
+        const post = d.feedback.find((f) => f.id === postId)
+        const reply = post?.replies.find((r) => r.id === replyId)
+        if (!post || !reply) return { ok: false, error: '답글을 찾을 수 없습니다.' }
+        const isAuthor = Boolean(me && reply.authorId === me.id)
+        const isLeader = me?.role === 'LEADER' && me.partId === post.partId
+        if (!isAuthor && !isLeader) return { ok: false, error: '작성자 또는 파트장만 삭제할 수 있습니다.' }
+        commit({
+          ...d,
+          feedback: d.feedback.map((f) =>
+            (f.id === postId ? { ...f, replies: f.replies.filter((r) => r.id !== replyId), updatedAt: nowISO() } : f)),
+        })
+        return { ok: true }
       },
 
       exportData() {

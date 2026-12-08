@@ -46,4 +46,14 @@ describe('App', () => {
     expect(screen.getByText(/박대리/)).toBeInTheDocument()
     expect(screen.getByText('로그아웃')).toBeInTheDocument()
   })
+
+  it('로그인 상태면 어느 화면에서나 개선 요청 플로팅 버튼이 보인다', () => {
+    const d = useAppStore.getState().data
+    const park = d.members.find((m) => m.name === '박대리')!
+    useAppStore.setState({ data: { ...d, loggedInMemberId: park.id, currentMemberId: park.id, currentPartId: park.partId } })
+    render(<App />)
+    expect(screen.getByRole('button', { name: /개선 요청/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByText('설정'))
+    expect(screen.getByRole('button', { name: /개선 요청/ })).toBeInTheDocument()
+  })
 })

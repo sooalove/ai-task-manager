@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomUUID, scryptSync, randomBytes, timingSafeEqual } from 'node:crypto'
 
 /** 공유 컬렉션: 클라이언트 AppData의 배열 필드와 1:1 */
-export const COLLECTIONS = ['parts', 'members', 'tasks', 'templates', 'capacityOverrides', 'settings']
+export const COLLECTIONS = ['parts', 'members', 'tasks', 'templates', 'capacityOverrides', 'settings', 'feedback']
 
 /** settings는 partId가 식별자 — 컬렉션별 기본키 필드 */
 export const ID_FIELD = { settings: 'partId' }
@@ -39,11 +39,44 @@ CREATE INDEX IF NOT EXISTS idx_sessions_member ON sessions(member_id);
 
 const SESSION_DAYS = 30
 
+/**
+ * 버전 기반 스키마 마이그레이션 — 기존 데이터에 영향을 주는 스키마 변경은
+ * 반드시 여기에 보존 변환 단계(up)를 추가한다. 절차는 docs/db-migrations.md 참고.
+ * 각 단계는 트랜잭션으로 적용되며 실패 시 롤백된다.
+ */
+export const DB_MIGRATIONS = [
+  // 기본 스키마는 CREATE IF NOT EXISTS로 보장되므로 v1은 버전 기록만 한다
+  { version: 1, name: 'baseline', up: () => {} },
+]
+export const CURRENT_DB_VERSION = DB_MIGRATIONS[DB_MIGRATIONS.length - 1].version
+
+export function dbSchemaVersion(db) {
+  const row = db.prepare("SELECT value FROM meta WHERE key = 'dbSchemaVersion'").get()
+  return row ? Number(row.value) : 0
+}
+
+export function runMigrations(db) {
+  for (const m of DB_MIGRATIONS) {
+    if (m.version <= dbSchemaVersion(db)) continue
+    db.exec('BEGIN')
+    try {
+      m.up(db)
+      db.prepare(`INSERT INTO meta (key, value) VALUES ('dbSchemaVersion', ?)
+                  ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(m.version))
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+  }
+}
+
 export function openDb(file) {
   const db = new DatabaseSync(file)
   db.exec('PRAGMA journal_mode = WAL')
   db.exec('PRAGMA foreign_keys = ON')
   db.exec(SCHEMA)
+  runMigrations(db)
   return db
 }
 

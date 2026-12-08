@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { createApp } from './app.js'
+import { CURRENT_DB_VERSION, dbSchemaVersion, runMigrations } from './db.js'
 
 let ctx
 async function start() {
@@ -285,5 +286,48 @@ describe('사번과 초기 비밀번호', () => {
     const { base, auth } = await leaderCtx()
     await api(base, '/api/auth/logout', { method: 'POST', headers: auth })
     expect((await api(base, '/api/state', { headers: auth })).status).toBe(401)
+  })
+})
+
+describe('개선 요청 게시판(feedback) 컬렉션', () => {
+  it('feedback 연산이 저장되고 /api/state로 내려온다', async () => {
+    const { base } = ctx
+    const { body } = await setup(base)
+    const auth = { authorization: `Bearer ${body.token}` }
+    const post = {
+      id: 'f1', partId: body.partId, category: 'BUG', title: '저장 오류',
+      body: '템플릿 저장 시 오류가 납니다.', status: 'REQUESTED',
+      authorId: body.memberId, authorName: '김파트장', replies: [],
+      createdAt: '2026-12-08T00:00:00.000Z', updatedAt: '2026-12-08T00:00:00.000Z',
+    }
+    const r = await api(base, '/api/ops', {
+      method: 'POST', headers: auth,
+      body: { ops: [{ op: 'upsert', collection: 'feedback', id: post.id, data: post }] },
+    })
+    expect(r.status).toBe(200)
+    const state = await (await api(base, '/api/state', { headers: auth })).json()
+    expect(state.state.feedback).toEqual([post])
+  })
+})
+
+describe('DB 스키마 버전 관리', () => {
+  it('openDb가 현재 스키마 버전을 기록한다', () => {
+    expect(dbSchemaVersion(ctx.db)).toBe(CURRENT_DB_VERSION)
+  })
+
+  it('마이그레이션 재실행은 멱등이다', () => {
+    expect(() => runMigrations(ctx.db)).not.toThrow()
+    expect(dbSchemaVersion(ctx.db)).toBe(CURRENT_DB_VERSION)
+  })
+
+  it('버전 기록이 없는 기존 DB도 데이터 손실 없이 버전이 매겨진다', () => {
+    const { db } = ctx
+    db.prepare('INSERT INTO entities (collection, id, data, updated_at) VALUES (?, ?, ?, ?)')
+      .run('tasks', 't-keep', '{"id":"t-keep"}', '2026-01-01')
+    db.prepare("DELETE FROM meta WHERE key = 'dbSchemaVersion'").run()
+    expect(dbSchemaVersion(db)).toBe(0)
+    runMigrations(db)
+    expect(dbSchemaVersion(db)).toBe(CURRENT_DB_VERSION)
+    expect(db.prepare("SELECT id FROM entities WHERE id = 't-keep'").get()).toBeTruthy()
   })
 })

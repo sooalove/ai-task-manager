@@ -718,3 +718,83 @@ describe('템플릿 버전·히스토리', () => {
     expect(out.fromTemplateId).toBeUndefined()
   })
 })
+
+describe('개선 요청 게시판', () => {
+  type Store = ReturnType<typeof freshStore>['store']
+  async function loginAs(store: Store, name: string) {
+    const m = store.getState().data.members.find((x) => x.name === name)!
+    const r = await store.getState().login(m.id)
+    if (!r.ok) throw new Error(r.error)
+    return m
+  }
+
+  it('createFeedback: 작성자 스냅샷과 REQUESTED 상태로 저장된다', async () => {
+    const { store } = freshStore()
+    await loginAs(store, '박대리')
+    const r = store.getState().createFeedback({ category: 'BUG', title: '저장 오류', body: '템플릿 저장이 안 됩니다.' })
+    expect(r).toMatchObject({ ok: true })
+    const post = store.getState().data.feedback[0]
+    expect(post).toMatchObject({
+      title: '저장 오류', category: 'BUG', status: 'REQUESTED', authorName: '박대리', replies: [],
+    })
+    expect(post.partId).toBe(store.getState().data.currentPartId)
+  })
+
+  it('createFeedback: 제목·내용이 비면 거부하고, 로그인 없이도 거부한다', async () => {
+    const { store } = freshStore()
+    expect(store.getState().createFeedback({ category: 'BUG', title: 'x', body: 'y' }))
+      .toMatchObject({ ok: false }) // 로그인 전
+    await loginAs(store, '박대리')
+    expect(store.getState().createFeedback({ category: 'BUG', title: '  ', body: 'y' })).toMatchObject({ ok: false })
+    expect(store.getState().createFeedback({ category: 'BUG', title: 'x', body: '  ' })).toMatchObject({ ok: false })
+  })
+
+  it('addFeedbackReply: 답글이 작성자 스냅샷과 함께 쌓인다', async () => {
+    const { store } = freshStore()
+    await loginAs(store, '박대리')
+    const r = store.getState().createFeedback({ category: 'IMPROVEMENT', title: '필터 추가', body: '상태 필터가 필요해요.' })
+    if (!r.ok) throw new Error()
+    await loginAs(store, '김파트장')
+    expect(store.getState().addFeedbackReply(r.id, '다음 버전에 검토하겠습니다.')).toMatchObject({ ok: true })
+    const post = store.getState().data.feedback.find((f) => f.id === r.id)!
+    expect(post.replies).toHaveLength(1)
+    expect(post.replies[0]).toMatchObject({ authorName: '김파트장', body: '다음 버전에 검토하겠습니다.' })
+  })
+
+  it('setFeedbackStatus: 파트장만 상태를 바꿀 수 있다', async () => {
+    const { store } = freshStore()
+    await loginAs(store, '박대리')
+    const r = store.getState().createFeedback({ category: 'BUG', title: 'x', body: 'y' })
+    if (!r.ok) throw new Error()
+    expect(store.getState().setFeedbackStatus(r.id, 'PLANNED')).toMatchObject({ ok: false })
+    await loginAs(store, '김파트장')
+    expect(store.getState().setFeedbackStatus(r.id, 'PLANNED')).toMatchObject({ ok: true })
+    expect(store.getState().data.feedback[0].status).toBe('PLANNED')
+  })
+
+  it('deleteFeedback: 작성자 본인 또는 파트장만 삭제할 수 있다', async () => {
+    const { store } = freshStore()
+    await loginAs(store, '박대리')
+    const r = store.getState().createFeedback({ category: 'BUG', title: 'x', body: 'y' })
+    if (!r.ok) throw new Error()
+    await loginAs(store, '최사원')
+    expect(store.getState().deleteFeedback(r.id)).toMatchObject({ ok: false })
+    await loginAs(store, '박대리')
+    expect(store.getState().deleteFeedback(r.id)).toMatchObject({ ok: true })
+    expect(store.getState().data.feedback).toHaveLength(0)
+  })
+
+  it('deleteFeedbackReply: 답글도 작성자 또는 파트장만 지운다', async () => {
+    const { store } = freshStore()
+    await loginAs(store, '박대리')
+    const r = store.getState().createFeedback({ category: 'BUG', title: 'x', body: 'y' })
+    if (!r.ok) throw new Error()
+    store.getState().addFeedbackReply(r.id, '추가 정보입니다.')
+    const replyId = store.getState().data.feedback[0].replies[0].id
+    await loginAs(store, '최사원')
+    expect(store.getState().deleteFeedbackReply(r.id, replyId)).toMatchObject({ ok: false })
+    await loginAs(store, '김파트장')
+    expect(store.getState().deleteFeedbackReply(r.id, replyId)).toMatchObject({ ok: true })
+    expect(store.getState().data.feedback[0].replies).toHaveLength(0)
+  })
+})

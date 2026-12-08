@@ -52,6 +52,19 @@ describe('diffState — 바뀐 항목만 추려낸다', () => {
     expect(ops[0]).toMatchObject({ collection: 'settings', id: 'p1', op: 'upsert' })
   })
 
+  it('feedback(개선 요청 게시판) 변경도 연산으로 만든다', () => {
+    const prev = base()
+    const post = {
+      id: 'f1', partId: 'p1', category: 'BUG', title: '오류 신고', body: '저장이 안 됩니다',
+      status: 'REQUESTED', authorId: 'm1', authorName: '김파트장', replies: [],
+      createdAt: '', updatedAt: '',
+    }
+    const next = { ...prev, feedback: [post] } as AppData
+    expect(diffState(prev, next)).toEqual([
+      { op: 'upsert', collection: 'feedback', id: 'f1', data: post },
+    ])
+  })
+
   it('세션 필드(로그인 정보)는 동기화 대상이 아니다', () => {
     const prev = base()
     const next = { ...prev, loggedInMemberId: 'm1', currentMemberId: 'm1', currentPartId: 'p1' }

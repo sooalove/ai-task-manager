@@ -27,6 +27,10 @@ export function migrate(raw: unknown): AppData {
       history: Array.isArray(t.history) ? t.history : [],
     })),
     capacityOverrides: Array.isArray(merged.capacityOverrides) ? merged.capacityOverrides : [],
+    feedback: (Array.isArray(merged.feedback) ? merged.feedback : []).map((f) => ({
+      ...f,
+      replies: Array.isArray(f.replies) ? f.replies : [],
+    })),
     settings: (Array.isArray(merged.settings) ? merged.settings : []).map((s) => ({
       ...defaultSettings(s.partId),
       ...s,

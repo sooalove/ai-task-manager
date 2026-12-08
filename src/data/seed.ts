@@ -77,6 +77,7 @@ export function makeSeed(todayISO: string): AppData {
       { id: id(), partId: dataPart, memberId: choi, date: wed, availableHours: 4, label: '반차' },
     ],
     settings: [defaultSettings(dataPart), defaultSettings(crmPart)],
+    feedback: [],
     currentPartId: dataPart,
     currentMemberId: park,
   }

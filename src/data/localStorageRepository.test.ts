@@ -75,4 +75,16 @@ describe('기존 저장 데이터 마이그레이션', () => {
     expect(loaded.capacityOverrides).toEqual([])
     expect(loaded.settings).toEqual([])
   })
+
+  it('feedback(개선 요청 게시판) 없는 옛 데이터를 빈 배열로 채운다', () => {
+    const storage = mkStorage()
+    const legacy: Record<string, unknown> = {
+      ...emptyData(),
+      parts: [{ id: 'p1', name: '데이터파트', createdAt: 'now' }],
+    }
+    delete legacy.feedback // 게시판 도입 전 데이터
+    storage.setItem('ai-task-manager', JSON.stringify(legacy))
+    const loaded = new LocalStorageRepository(storage).load()!
+    expect(loaded.feedback).toEqual([])
+  })
 })

@@ -3,7 +3,7 @@ import { emptyData, SCHEMA_VERSION } from './repository'
 
 /** 서버와 주고받는 공유 컬렉션 — 세션(로그인 정보)은 공유하지 않는다 */
 export const SHARED_COLLECTIONS = [
-  'parts', 'members', 'tasks', 'templates', 'capacityOverrides', 'settings',
+  'parts', 'members', 'tasks', 'templates', 'capacityOverrides', 'settings', 'feedback',
 ] as const
 export type SharedCollection = (typeof SHARED_COLLECTIONS)[number]
 

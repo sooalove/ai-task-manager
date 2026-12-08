@@ -1,5 +1,5 @@
 import type {
-  CapacityOverride, ID, Member, Part, PartSettings, Task, TaskTemplate,
+  CapacityOverride, FeedbackPost, ID, Member, Part, PartSettings, Task, TaskTemplate,
 } from '../types'
 import { CYCLE_TYPES } from '../types'
 
@@ -13,6 +13,7 @@ export interface AppData {
   templates: TaskTemplate[]
   capacityOverrides: CapacityOverride[]
   settings: PartSettings[]
+  feedback: FeedbackPost[]
   currentPartId?: ID
   currentMemberId?: ID
   loggedInMemberId?: ID
@@ -40,7 +41,7 @@ export function emptyData(): AppData {
   return {
     schemaVersion: SCHEMA_VERSION,
     parts: [], members: [], tasks: [], templates: [],
-    capacityOverrides: [], settings: [],
+    capacityOverrides: [], settings: [], feedback: [],
   }
 }
 
