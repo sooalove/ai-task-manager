@@ -64,7 +64,10 @@ export function TimelineHeader({ days, scale, today, label, dayTotals }: {
   const total = (d: string) => {
     const h = dayTotals?.[d]
     return h && h > 0 ? (
-      <span className={`block text-[10px] font-semibold leading-3 ${d === today ? 'text-doing' : 'text-ink-soft'}`}>
+      <span
+        title="내 TASK의 그 날 분량 합계 (예상 공수를 영업일로 나눈 값)"
+        className={`block text-[10px] font-semibold leading-3 ${d === today ? 'text-doing' : 'text-ink-soft'}`}
+      >
         {shortH(h)}
       </span>
     ) : null

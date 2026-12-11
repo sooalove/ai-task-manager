@@ -572,6 +572,48 @@ describe('일 뷰 실행 패널', () => {
     expect(screen.getByRole('option', { name: /운영 배포 및 점검/ })).toBeInTheDocument()
   })
 
+  it('드래그 없이도 시간 선택으로 배치할 수 있다 (키보드·터치 대안)', () => {
+    render(<MyDashboard />)
+    toDayView()
+    fireEvent.change(screen.getByLabelText('운영 배포 및 점검 시간 선택'), { target: { value: '10:30' } })
+    expect(target().plannedStarts).toEqual({ '2026-12-09': '10:30' })
+    expect(screen.getByTestId(`plan-block-${target().id}`)).toBeInTheDocument()
+  })
+
+  it('창(20시)을 넘는 블록은 잘리는 대신 클램프 + 넘침 표시가 붙는다', () => {
+    useAppStore.getState().setPlannedStart(target().id, '2026-12-09', '18:00') // 일 3h → 21시까지
+    render(<MyDashboard />)
+    toDayView()
+    const block = screen.getByTestId(`plan-block-${target().id}`)
+    expect(parseInt(block.style.height)).toBeLessThanOrEqual(2 * 48) // 18~20시 안으로
+    expect(block.textContent).toContain('20시 이후')
+  })
+
+  it('플래너 블록은 키보드로 선택(Enter)·해제(Delete)할 수 있다', () => {
+    useAppStore.getState().setPlannedStart(target().id, '2026-12-09', '09:00')
+    render(<MyDashboard />)
+    toDayView()
+    const block = screen.getByTestId(`plan-block-${target().id}`)
+    expect(block).toHaveAttribute('role', 'button')
+    expect(block).toHaveAttribute('tabindex', '0')
+    fireEvent.keyDown(block, { key: 'Delete' })
+    expect(target().plannedStarts).toBeUndefined()
+  })
+
+  it('일 뷰에도 미배정·지연 임박 요약과 주 뷰 이동 링크가 보인다', () => {
+    const r = useAppStore.getState().createTask({
+      title: '주인 없는 일', cycleType: 'SINGLE',
+      startDate: '2026-12-07', endDate: '2026-12-11',
+      estimatedHours: 2, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    render(<MyDashboard />)
+    toDayView()
+    expect(screen.getByText(/미배정 1건/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '주 뷰에서 보기' }))
+    expect(screen.getByText('미배정 TASK')).toBeInTheDocument() // 주 뷰 사이드 카드
+  })
+
   it('필요 사항·상세 내용을 패널에서 팝업 없이 바로 수정한다', () => {
     render(<MyDashboard />)
     toDayView()
@@ -581,5 +623,62 @@ describe('일 뷰 실행 패널', () => {
     fireEvent.click(screen.getByRole('button', { name: '필요 사항 작성' }))
     fireEvent.change(screen.getByLabelText('필요 사항'), { target: { value: '- [ ] 운영 DB 권한' } })
     expect(target().prerequisites).toBe('- [ ] 운영 DB 권한')
+  })
+})
+
+describe('패널 인라인 저장 피드백 (2차 진단 H6)', () => {
+  beforeEach(() => {
+    resetSessionView()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('저장되면 ✓, 검증에 거부되면 오류가 패널에 보인다 (무음 실패 제거)', () => {
+    render(<MyDashboard />)
+    fireEvent.click(screen.getByRole('button', { name: '일' }))
+    // 성공 경로
+    fireEvent.click(screen.getByRole('button', { name: '상세 내용 작성' }))
+    fireEvent.change(screen.getByLabelText('상세 내용'), { target: { value: '정상 저장' } })
+    expect(screen.getByText('✓ 저장됨')).toBeInTheDocument()
+    // 실패 경로: 공수 단위를 4h로 바꾸면 기존 6h TASK가 검증에 걸린다
+    useAppStore.getState().updateSettings({ hourUnit: 4 })
+    fireEvent.change(screen.getByLabelText('상세 내용'), { target: { value: '거부될 저장' } })
+    expect(screen.getByRole('alert').textContent).toMatch(/단위/)
+  })
+})
+
+describe('분량 합계 일관성 · 레일 범례 (2차 진단 H8·L22)', () => {
+  beforeEach(() => {
+    resetSessionView()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('완료 제외를 켜면 날짜 헤더의 분량 합계도 완료 TASK를 뺀다', () => {
+    render(<MyDashboard />)
+    // 배포 계획서 작성(DONE, 12-07~08, 4h → 일 2h)이 12-07 헤더에 반영돼 있다
+    expect(screen.getAllByText('2h').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByLabelText('완료 제외'))
+    expect(screen.queryByText('2h')).toBeNull()
+  })
+
+  it('헤더 합계 셀에 정의 툴팁이 있다', () => {
+    render(<MyDashboard />)
+    expect(screen.getAllByTitle(/내 TASK의 그 날 분량 합계/).length).toBeGreaterThan(0)
+  })
+
+  it('상위 레일이 있으면 농담 범례 한 줄이 보인다', () => {
+    render(<MyDashboard />)
+    expect(screen.getByText(/진한 칸일수록/)).toBeInTheDocument()
   })
 })

@@ -67,3 +67,14 @@ describe('Markdown 렌더러 (노션 본문 수준 서브셋)', () => {
     expect(container.textContent).toBe('')
   })
 })
+
+describe('중첩 목록 (2차 진단 M19)', () => {
+  afterEach(() => cleanup())
+
+  it('들여쓴 불릿은 상위 항목의 중첩 목록이 된다', () => {
+    render(<Markdown text={'- 상위 항목\n  - 하위 항목'} />)
+    const child = screen.getByText('하위 항목').closest('li')!
+    const parentLi = screen.getByText('상위 항목').closest('li')!
+    expect(parentLi.contains(child)).toBe(true) // 하위가 상위 li 안의 중첩 ul에
+  })
+})

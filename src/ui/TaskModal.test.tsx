@@ -703,4 +703,17 @@ describe('TASK 수정 팝업 필드 순서', () => {
     // DOCUMENT_POSITION_FOLLOWING(4): desc가 pre 뒤에 있다
     expect(pre.compareDocumentPosition(desc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
+
+  it('계획값(기간·공수)이 서술 필드보다 먼저 오고, 블록 순서가 실행 패널과 같다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    const after = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const start = screen.getByLabelText(/시작일/)
+    const pre = screen.getByLabelText('필요 사항')
+    const checklist = screen.getByText('완료 조건 체크리스트')
+    const desc = screen.getByLabelText('상세 내용')
+    expect(after(start, pre)).toBe(true) // 기간이 먼저 — 첫 화면에 필수값
+    expect(after(pre, checklist)).toBe(true) // 필요 사항 → 완료 조건
+    expect(after(checklist, desc)).toBe(true) // 완료 조건 → 상세 (패널과 동일)
+  })
 })

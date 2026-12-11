@@ -64,8 +64,8 @@ const CODE_FENCE = /^```/
 const HEADING = /^(#{1,3})\s+(.*)$/
 const DIVIDER = /^(-{3,}|\*{3,})$/
 const QUOTE = /^>\s?/
-const CHECK = /^[-*]\s+\[( |x|X)\]\s+(.*)$/
-const BULLET = /^[-*]\s+(.*)$/
+const CHECK = /^(\s*)[-*]\s+\[( |x|X)\]\s+(.*)$/
+const BULLET = /^(\s*)[-*]\s+(.*)$/
 const ORDERED = /^\d+[.)]\s+(.*)$/
 
 const isBlockStart = (line: string) =>
@@ -126,7 +126,7 @@ function parseBlocks(text: string): ReactNode[] {
       const items: { done: boolean; body: string }[] = []
       while (i < lines.length && CHECK.test(lines[i])) {
         const m = CHECK.exec(lines[i])!
-        items.push({ done: m[1].toLowerCase() === 'x', body: m[2] })
+        items.push({ done: m[2].toLowerCase() === 'x', body: m[3] })
         i++
       }
       out.push(
@@ -145,14 +145,30 @@ function parseBlocks(text: string): ReactNode[] {
     }
 
     if (BULLET.test(line)) {
-      const items: string[] = []
+      // 들여쓴 불릿(공백 2칸 이상)은 직전 항목의 중첩 목록이 된다
+      const items: Array<{ depth: 0 | 1; text: string }> = []
       while (i < lines.length && BULLET.test(lines[i]) && !CHECK.test(lines[i])) {
-        items.push(BULLET.exec(lines[i])![1])
+        const m = BULLET.exec(lines[i])!
+        items.push({ depth: m[1].length >= 2 ? 1 : 0, text: m[2] })
         i++
+      }
+      const top: Array<{ text: string; children: string[] }> = []
+      for (const it of items) {
+        if (it.depth > 0 && top.length > 0) top[top.length - 1].children.push(it.text)
+        else top.push({ text: it.text, children: [] })
       }
       out.push(
         <ul key={key++} className="flex list-disc flex-col gap-0.5 pl-5">
-          {items.map((t, j) => <li key={j}>{renderInline(t)}</li>)}
+          {top.map((t, j) => (
+            <li key={j}>
+              {renderInline(t.text)}
+              {t.children.length > 0 && (
+                <ul className="mt-0.5 flex list-[circle] flex-col gap-0.5 pl-5">
+                  {t.children.map((c, k) => <li key={k}>{renderInline(c)}</li>)}
+                </ul>
+              )}
+            </li>
+          ))}
         </ul>,
       )
       continue

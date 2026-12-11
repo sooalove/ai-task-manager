@@ -49,10 +49,18 @@ export function MarkdownField({ name, hint, value, onChange, initialPreview = fa
           onChange={(e) => onChange(e.target.value)}
         />
       ) : (
-        <div className="min-h-16 rounded-ctl border border-line bg-surface px-3 py-2">
+        <div
+          className="min-h-16 cursor-text rounded-ctl border border-line bg-surface px-3 py-2"
+          title="클릭하면 바로 수정할 수 있습니다"
+          onClick={(e) => {
+            // 본문 클릭 = 바로 수정 (노션처럼). 링크 클릭은 링크가 우선
+            if ((e.target as HTMLElement).closest('a')) return
+            setView('write')
+          }}
+        >
           {value.trim()
             ? <Markdown text={value} />
-            : <p className="text-sm text-ink-faint">내용이 없습니다. ‘작성’ 탭에서 입력하세요.</p>}
+            : <p className="text-sm text-ink-faint">내용이 없습니다. 클릭해서 입력하세요.</p>}
         </div>
       )}
     </div>

@@ -423,23 +423,6 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
-        <MarkdownField
-          name="필요 사항"
-          hint="(착수·완료 전 필요한 권한·데이터·선행 작업)"
-          value={prerequisites}
-          onChange={setPrerequisites}
-          initialPreview={Boolean(editing?.prerequisites?.trim())}
-          rows={8}
-          placeholder={'예: - [ ] DW 접근 권한 신청'}
-        />
-        <MarkdownField
-          name="상세 내용"
-          value={description}
-          onChange={setDescription}
-          initialPreview={Boolean(editing?.description?.trim())}
-          rows={10}
-          placeholder={'마크다운으로 적을 수 있습니다 — # 제목, - 목록, - [ ] 체크, **굵게**, `코드`, [링크](https://…)'}
-        />
         <div className="grid grid-cols-2 gap-3">
           {!parentTaskId && (
             <label className="flex flex-col gap-1.5">
@@ -627,6 +610,19 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
                 />
               </label>
             </div>
+          </>
+        )}
+        <MarkdownField
+          name="필요 사항"
+          hint="(착수·완료 전 필요한 권한·데이터·선행 작업)"
+          value={prerequisites}
+          onChange={setPrerequisites}
+          initialPreview={Boolean(editing?.prerequisites?.trim())}
+          rows={8}
+          placeholder={'예: - [ ] DW 접근 권한 신청'}
+        />
+        {/* 완료 조건은 단건 입력일 때만 — 하위 일괄/상위 롤업은 하위가 가진다 */}
+        {!hasChildRows && !(isParent && view) && (
             <div className="flex flex-col gap-2 rounded-ctl border border-line bg-sunken/60 p-3">
               <span className="field-label">완료 조건 체크리스트</span>
               {checklist.map((c) => (
@@ -660,8 +656,15 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
                 >추가</button>
               </div>
             </div>
-          </>
         )}
+        <MarkdownField
+          name="상세 내용"
+          value={description}
+          onChange={setDescription}
+          initialPreview={Boolean(editing?.description?.trim())}
+          rows={10}
+          placeholder={'마크다운으로 적을 수 있습니다 — # 제목, - 목록, - [ ] 체크, **굵게**, `코드`, [링크](https://…)'}
+        />
         {isComposeMode && (
           <div className="flex flex-col gap-2 rounded-ctl border border-accent-soft p-3">
             <div className="flex items-center justify-between">
@@ -724,7 +727,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
                       </label>
                     </div>
                     {!row.startDate && !row.endDate && (
-                      <p className="text-[11px] text-ink-faint">일자 미지정 — 저장 시 기본 기간({startDate} ~ {endDate})을 사용합니다. 아래 '기본 기간'에서 바꿀 수 있습니다.</p>
+                      <p className="text-[11px] text-ink-faint">일자 미지정 — 저장 시 기본 기간({startDate} ~ {endDate})을 사용합니다. 위 '기본 기간'에서 바꿀 수 있습니다.</p>
                     )}
                     <div className="flex flex-col gap-1.5 rounded-ctl border border-line bg-sunken/60 p-2">
                       <span className="field-label">완료 조건 체크리스트</span>

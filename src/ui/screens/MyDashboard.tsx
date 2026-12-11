@@ -10,8 +10,8 @@ import { isSeriesLast } from '../../domain/recurrence'
 import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { barSpan } from '../ganttUtils'
-import { DayPlanner } from '../components/DayPlanner'
-import { ParentRail } from '../components/ParentRail'
+import { DayPlanner, SLOTS } from '../components/DayPlanner'
+import { ParentRail, RailLegend } from '../components/ParentRail'
 import { PeriodBar } from '../components/PeriodBar'
 import { ProgressBar } from '../components/ProgressBar'
 import { TaskBar } from '../components/TaskBar'
@@ -46,7 +46,7 @@ export function MyDashboard() {
   const store = useAppStore()
   const { tasks, members, settings, overrides } = partData(store.data)
   const me = store.data.currentMemberId
-  const pd = usePeriod()
+  const pd = usePeriod(settings)
   const today = todayISO()
   const [modal, setModal] = useState<TaskModalState | null>(null)
   const [completing, setCompleting] = useState<ID | null>(null)
@@ -65,9 +65,11 @@ export function MyDashboard() {
 
   const views = buildTaskViews(tasks)
   const mine = flattenViews(views).filter((v) => !v.isParent && v.task.assigneeId === me)
-  // 날짜 헤더에 보여줄 내 일자별 분량 합계 — 가동률(파트원별 현황)과 같은 균등 분배
+  // 날짜 헤더에 보여줄 내 일자별 분량 합계 — 가동률과 같은 균등 분배,
+  // '완료 제외'를 켜면 바와 같은 규칙으로 완료 TASK를 집계에서도 뺀다 (숫자 불일치 방지)
+  const totalViews = hideDone ? buildTaskViews(tasks.filter((t) => t.status !== 'DONE')) : views
   const dayTotals = Object.fromEntries(
-    memberDayLoads({ memberId: me, views, dates: pd.days, overrides, settings, todayISO: today })
+    memberDayLoads({ memberId: me, views: totalViews, dates: pd.days, overrides, settings, todayISO: today })
       .filter((l) => l.hours > 0)
       .map((l) => [l.date, l.hours]),
   )
@@ -135,6 +137,7 @@ export function MyDashboard() {
     : null
   const panel = selectedView && (
     <TaskDetailPanel
+      key={selectedView.task.id}
       view={selectedView} todayISO={today} settings={settings}
       onEdit={() => setModal({ mode: 'edit', taskId: selectedView.task.id })}
       onComplete={() => setCompleting(selectedView.task.id)}
@@ -232,11 +235,16 @@ export function MyDashboard() {
     const sel = effectiveId === v.task.id
     const checks = v.task.checklist
     return (
-      <button
-        key={v.task.id} role="option" aria-selected={sel}
+      <div
+        key={v.task.id} role="option" aria-selected={sel} tabIndex={0}
         draggable
         onDragStart={(e) => e.dataTransfer.setData('text/plain', v.task.id)}
         onClick={() => setSelectedId(v.task.id)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            if ((e.target as HTMLElement).tagName !== 'SELECT') { e.preventDefault(); setSelectedId(v.task.id) }
+          }
+        }}
         className={`relative flex w-full cursor-grab flex-col gap-1 rounded-ctl border py-2 pr-2 pl-3.5 text-left transition-colors active:cursor-grabbing ${
           sel ? 'border-line bg-sunken shadow-card' : 'border-transparent hover:bg-sunken/70'
         }`}
@@ -246,6 +254,19 @@ export function MyDashboard() {
           <span className={`min-w-0 flex-1 truncate text-[13px] font-medium ${
             v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : ''
           }`}>{v.task.title}</span>
+          {/* 드래그 대안 — 키보드·터치에서도 시간대에 배치할 수 있다 */}
+          <select
+            aria-label={`${v.task.title} 시간 선택`}
+            className="field w-auto shrink-0 px-1 py-0.5 text-[11px]"
+            value=""
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => {
+              if (e.target.value) store.setPlannedStart(v.task.id, pd.days[0], e.target.value)
+            }}
+          >
+            <option value="">시간 배치</option>
+            {SLOTS.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
           <span className="shrink-0 text-xs font-semibold">
             {dayH > 0 ? `${dayH}h` : <span className="font-normal text-ink-faint/60">·</span>}
           </span>
@@ -258,7 +279,7 @@ export function MyDashboard() {
             </span>
           )}
         </span>
-      </button>
+      </div>
     )
   }
 
@@ -334,6 +355,9 @@ export function MyDashboard() {
               <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
               완료 제외
             </label>
+            {pd.scale !== 'day' && groups.some((g) => g.v.isParent) && (
+              <span className="hidden md:inline"><RailLegend /></span>
+            )}
           </div>
           <button
             className="btn btn-primary"
@@ -370,7 +394,7 @@ export function MyDashboard() {
               {groups.length > 0 && (
                 <div className="flex flex-col gap-1">
                   <p className="m-0 px-1 text-[11px] font-semibold text-ink-soft">
-                    시간대 배치 <span className="font-normal text-ink-faint">— TASK를 끌어다 놓으세요</span>
+                    시간대 배치 <span className="font-normal text-ink-faint">— TASK를 끌어다 놓거나 '시간 배치'를 고르세요</span>
                   </p>
                   <DayPlanner
                     leaves={visibleLeaves} date={pd.days[0]} todayISO={today} settings={settings}
@@ -381,6 +405,17 @@ export function MyDashboard() {
                     }}
                   />
                 </div>
+              )}
+              {/* 계획용 카드(미배정·지연 임박)는 주/월 뷰에 있다 — 일 뷰에선 건수와 이동 링크만 */}
+              {(unassigned.length > 0 || riskyAll.length > 0) && (
+                <p className="m-0 px-1 text-[11px] text-ink-faint">
+                  {unassigned.length > 0 && `미배정 ${unassigned.length}건`}
+                  {unassigned.length > 0 && riskyAll.length > 0 && ' · '}
+                  {riskyAll.length > 0 && `파트 전체 지연 임박 ${riskyAll.length}건`}
+                  {' — '}
+                  <button className="font-medium text-accent underline underline-offset-2"
+                    onClick={() => pd.setScale('week')}>주 뷰에서 보기</button>
+                </p>
               )}
             </div>
             <div className="min-w-0">
@@ -421,7 +456,7 @@ export function MyDashboard() {
                   <div className="tl-row mt-1.5 first:mt-0">
                     <div className="sticky left-0 z-10 flex min-w-0 items-center gap-1 bg-surface py-1 pr-2">
                       <button
-                        className="btn-quiet w-4 shrink-0 rounded text-[10px] text-ink-faint"
+                        className="btn-quiet h-6 w-6 shrink-0 rounded text-[10px] text-ink-faint"
                         aria-label={`${g.v.task.title} 하위 ${collapsed.has(g.v.task.id) ? '펼치기' : '접기'}`}
                         onClick={() => toggleCollapsed(g.v.task.id)}
                       >{collapsed.has(g.v.task.id) ? '▶' : '▼'}</button>

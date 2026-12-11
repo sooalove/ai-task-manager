@@ -308,7 +308,7 @@ export function SettingsScreen() {
       </Section>
 
       <Section title="지연 판별" locked={!canManage}>
-        <NumberField label="마감 임박 기준 (D-일)" value={settings.dueSoonDays} step={1} min={0}
+        <NumberField label="지연 임박 기준 (D-일)" value={settings.dueSoonDays} step={1} min={0}
           onCommit={(v) => store.updateSettings({ dueSoonDays: v })} />
         <label className="flex items-center justify-between text-sm">
           진척 부진 판별 (경과 기간 비율 &gt; 진행률)

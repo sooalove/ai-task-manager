@@ -10,7 +10,8 @@ const START_H = 8
 const END_H = 20
 
 const pad = (n: number) => String(n).padStart(2, '0')
-const SLOTS: string[] = []
+/** 30분 간격 배치 슬롯 — 리스트의 '시간 선택'(드래그 대안)도 같은 목록을 쓴다 */
+export const SLOTS: string[] = []
 for (let h = START_H; h < END_H; h++) SLOTS.push(`${pad(h)}:00`, `${pad(h)}:30`)
 
 const timeToY = (t: string) => {
@@ -43,10 +44,8 @@ export function DayPlanner({ leaves, date, todayISO, settings, selectedId, onSel
 }) {
   const [hover, setHover] = useState<string | null>(null)
 
-  const blockHours = (v: TaskView) => {
-    const d = dailyHoursForTask(v, settings)
-    return d.dates.includes(date) ? d.hoursPerDay : v.estimatedHours
-  }
+  // 공휴일 등 분배 대상이 아닌 날에도 총 공수가 아니라 하루 분량으로 그린다
+  const blockHours = (v: TaskView) => dailyHoursForTask(v, settings).hoursPerDay
   const placed = leaves
     .filter((v) => v.task.plannedStarts?.[date])
     .sort((a, b) => a.task.plannedStarts![date].localeCompare(b.task.plannedStarts![date]))
@@ -107,20 +106,27 @@ export function DayPlanner({ leaves, date, todayISO, settings, selectedId, onSel
             : v.status === 'IN_PROGRESS' ? 'doing' : 'todo'
           const indent = indents.get(v.task.id) ?? 0
           const sel = selectedId === v.task.id
+          const top = timeToY(start)
+          const fullH = Math.max(24, Math.round(hours * HOUR_PX))
+          const maxH = (END_H - START_H) * HOUR_PX - top
+          const clipped = fullH > maxH // 창(20시)을 넘으면 잘라 그리되, 넘침을 글로 알린다
+          const height = Math.max(24, Math.min(fullH, maxH))
           return (
             <div
               key={v.task.id}
               data-testid={`plan-block-${v.task.id}`}
+              role="button"
+              tabIndex={0}
+              aria-label={`${v.task.title} ${start} 배치 — Enter 선택, Delete 해제`}
               draggable
               onDragStart={(e) => e.dataTransfer.setData('text/plain', v.task.id)}
               onClick={() => onSelect(v.task.id)}
-              style={{
-                top: timeToY(start),
-                height: Math.max(24, Math.round(hours * HOUR_PX)),
-                left: 4 + indent * 14,
-                zIndex: 10 + indent,
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(v.task.id) }
+                if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); onPlace(v.task.id, null) }
               }}
-              className={`absolute right-1 flex cursor-grab flex-col overflow-hidden rounded-md border border-l-[3px] px-2 py-1 text-left shadow-card transition-shadow active:cursor-grabbing ${
+              style={{ top, height, left: 4 + indent * 14, zIndex: 10 + indent }}
+              className={`group/block absolute right-1 flex cursor-grab flex-col overflow-hidden rounded-md border border-l-[3px] px-2 py-1 text-left shadow-card transition-shadow active:cursor-grabbing ${
                 TONE[state]
               } ${sel ? 'ring-2 ring-focus/50' : 'hover:shadow-raise'}`}
             >
@@ -130,11 +136,14 @@ export function DayPlanner({ leaves, date, todayISO, settings, selectedId, onSel
                 }`}>{v.task.title}</span>
                 <button
                   aria-label="배치 해제"
-                  className="btn-quiet -mr-1 h-4 w-4 shrink-0 rounded-full text-[10px] leading-none"
+                  className="btn-quiet -mt-0.5 -mr-1.5 h-6 w-6 shrink-0 rounded-full text-[11px] leading-none opacity-0 transition-opacity group-hover/block:opacity-100 focus:opacity-100"
                   onClick={(e) => { e.stopPropagation(); onPlace(v.task.id, null) }}
                 >✕</button>
               </span>
-              <span className="text-[10px] opacity-80">{start} ~ {addHours(start, hours)}</span>
+              <span className="text-[10px] opacity-80">
+                {start} ~ {addHours(start, hours)}
+                {clipped && <b className="ml-1 text-notice-text">↓ 20시 이후 계속</b>}
+              </span>
             </div>
           )
         })}

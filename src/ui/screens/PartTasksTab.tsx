@@ -8,7 +8,7 @@ import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
 import { barSpan } from '../ganttUtils'
-import { ParentRail } from '../components/ParentRail'
+import { ParentRail, RailLegend } from '../components/ParentRail'
 import { TaskBar } from '../components/TaskBar'
 import { PeriodBar } from '../components/PeriodBar'
 import { TimelineHeader, TimelineScroller, TodayOverlay, timelineVars } from '../components/TimelineGrid'
@@ -32,6 +32,7 @@ export function PartTasksTab() {
   const [collapsed, setCollapsed] = useState<Set<ID>>(new Set())
   const [modal, setModal] = useState<TaskModalState | null>(null)
   const [completing, setCompleting] = useState<ID | null>(null)
+  const [savedId, setSavedId] = useState<ID | null>(null)
 
   const matchesAssignee = (v: TaskView) =>
     assigneeFilter === 'ALL' ||
@@ -131,6 +132,18 @@ export function PartTasksTab() {
 
   return (
     <div className="flex flex-col gap-3">
+      {savedId && (() => {
+        const saved = tasks.find((t) => t.id === savedId)
+        if (!saved) return null
+        const visible = views.some((v) => v.task.id === savedId || v.children.some((c) => c.task.id === savedId))
+        return (
+          <div className="animate-pop-in flex flex-wrap items-center gap-2 rounded-ctl border border-notice-line bg-notice-bg px-3.5 py-2 text-sm text-notice-text">
+            <span>✓ 저장됨: <b>{saved.title}</b>{!visible && ' — 현재 필터·정렬 조건에는 보이지 않습니다.'}</span>
+            <button className="btn-quiet ml-auto rounded-full px-1.5 text-notice-text" aria-label="안내 닫기"
+              onClick={() => setSavedId(null)}>✕</button>
+          </div>
+        )
+      })()}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <PeriodBar scale={pd.scale} onScale={pd.setScale} label={pd.label} onPrev={pd.prev} onToday={pd.today} onNext={pd.next} />
         <select className="field py-1 text-xs" value={statusFilter}
@@ -149,12 +162,13 @@ export function PartTasksTab() {
         </select>
         <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-soft">
           <input type="checkbox" checked={riskOnly} onChange={(e) => setRiskOnly(e.target.checked)} />
-          🚨 지연임박만
+          🚨 지연 임박만
         </label>
         <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-soft">
           <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
           완료 제외
         </label>
+        {views.some((v) => v.isParent) && <span className="hidden md:inline"><RailLegend /></span>}
         {heads.length > 0 && (
           <select className="field py-1 text-xs" value={sortField} aria-label="정렬 기준"
             onChange={(e) => setSortField(e.target.value)}>
@@ -171,7 +185,18 @@ export function PartTasksTab() {
         <div className="relative" style={timelineVars(pd.days, pd.scale, LABEL_W)}>
           <TodayOverlay days={pd.days} scale={pd.scale} today={today} />
           <TimelineHeader days={pd.days} scale={pd.scale} today={today} label="TASK" />
-          {views.length === 0 && <p className="py-8 text-center text-sm text-ink-faint">조건에 맞는 TASK가 없습니다.</p>}
+          {views.length === 0 && (
+            <div className="flex flex-col items-center gap-2 py-8 text-center">
+              <p className="m-0 text-sm text-ink-faint">조건에 맞는 TASK가 없습니다.</p>
+              <button
+                className="btn btn-ghost text-xs"
+                onClick={() => {
+                  setStatusFilter('ALL'); setAssigneeFilter('ALL'); setRiskOnly(false)
+                  setHideDone(false); setSortField('')
+                }}
+              >필터 초기화</button>
+            </div>
+          )}
           {views.map((v) => (
             <div key={v.task.id} className="contents">
               {row(v, 0)}
@@ -183,7 +208,7 @@ export function PartTasksTab() {
           ))}
         </div>
       </TimelineScroller>
-      {modal && <TaskModal state={modal} onClose={() => setModal(null)} onSwitch={setModal} />}
+      {modal && <TaskModal state={modal} onClose={() => setModal(null)} onSwitch={setModal} onSaved={setSavedId} />}
       {completing && <CompleteDialog taskId={completing} onClose={() => setCompleting(null)} />}
     </div>
   )

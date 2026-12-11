@@ -47,3 +47,19 @@ describe('containsToday', () => {
     expect(containsToday('month', '2026-11-30', '2026-12-09')).toBe(false) // 11월
   })
 })
+
+describe('일 뷰 앵커의 공휴일 처리 (2차 진단 M21)', () => {
+  const CAL = { workingWeekdays: [1, 2, 3, 4, 5], holidays: ['2026-12-09'] }
+
+  it('cal을 주면 일 뷰 앵커가 공휴일을 건너뛴다', () => {
+    expect(displayDays('day', '2026-12-09', CAL)).toEqual(['2026-12-10'])
+  })
+
+  it('cal이 없으면 기존처럼 주말만 건너뛴다', () => {
+    expect(displayDays('day', '2026-12-09')).toEqual(['2026-12-09'])
+  })
+
+  it('일 이동도 공휴일을 건너뛴다', () => {
+    expect(movePrevNext('day', '2026-12-08', 1, CAL)).toBe('2026-12-10')
+  })
+})

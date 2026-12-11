@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { ID, PartSettings } from '../../types'
 import { effortOutlook } from '../../domain/effort'
 import { fieldOptionLabel, headerFields } from '../../domain/customFields'
@@ -26,6 +27,12 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
 }) {
   const store = useAppStore()
   const t = view.task
+  // 인라인 저장 결과 — 무음 실패를 없앤다 (성공 ✓ / 거부 사유)
+  const [saveNote, setSaveNote] = useState<{ ok: boolean; msg?: string } | null>(null)
+  const saveField = (patch: Parameters<typeof store.updateTask>[1]) => {
+    const r = store.updateTask(t.id, patch)
+    setSaveNote(r.ok ? { ok: true } : { ok: false, msg: r.error })
+  }
   const outlook = effortOutlook(view, todayISO, settings)
   const heads = headerFields(settings.customFields)
   const chips = heads
@@ -67,7 +74,7 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
           key={`pre-${t.id}`}
           name="필요 사항"
           value={t.prerequisites ?? ''}
-          onChange={(v) => store.updateTask(t.id, { prerequisites: v || undefined })}
+          onChange={(v) => saveField({ prerequisites: v || undefined })}
           initialPreview={Boolean(t.prerequisites?.trim())}
           placeholder="착수·완료 전 필요한 권한·데이터·선행 작업"
         />
@@ -108,10 +115,13 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
           key={`desc-${t.id}`}
           name="상세 내용"
           value={t.description ?? ''}
-          onChange={(v) => store.updateTask(t.id, { description: v || undefined })}
+          onChange={(v) => saveField({ description: v || undefined })}
           initialPreview={Boolean(t.description?.trim())}
           placeholder={'마크다운 지원 — # 제목, - 목록, - [ ] 체크, **굵게**'}
         />
+        {saveNote && (saveNote.ok
+          ? <p role="status" className="m-0 text-[11px] font-medium text-load-ok-text">✓ 저장됨</p>
+          : <p role="alert" className="m-0 text-[11px] font-medium text-risk-text">⚠ 저장되지 않았습니다 — {saveNote.msg}</p>)}
 
         {/* ⑤ 하위 TASK — 상위 선택 시 */}
         {view.isParent && (

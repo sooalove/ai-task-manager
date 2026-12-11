@@ -158,3 +158,28 @@ describe('기간 밖 TASK 단서와 중립 셀 (H1·M10)', () => {
     expect(screen.getAllByText('배정 없음').length).toBeGreaterThan(0)
   })
 })
+
+describe('파트 전체 마감 항목 (2차 진단 M5·H4·M6)', () => {
+  beforeEach(() => {
+    resetSessionView()
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => cleanup())
+
+  it('필터로 빈 결과가 되면 필터 초기화 버튼이 보인다', () => {
+    render(<PartOverview />)
+    fireEvent.click(screen.getByText('🚨 지연 임박만')) // 용어 통일된 라벨
+    fireEvent.change(screen.getByDisplayValue('전체 상태'), { target: { value: 'DONE' } })
+    expect(screen.getByText('조건에 맞는 TASK가 없습니다.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '필터 초기화' }))
+    expect(screen.getAllByText(/CRM 시스템 배포/).length).toBeGreaterThan(0)
+  })
+
+  it('파트 전체에서 저장하면 저장됨 피드백이 보인다', () => {
+    render(<PartOverview />)
+    fireEvent.click(screen.getAllByText(/긴급 보안 패치 적용/)[0])
+    fireEvent.change(screen.getByLabelText(/^제목/), { target: { value: '긴급 보안 패치 적용 v2' } })
+    fireEvent.click(screen.getByText('저장'))
+    expect(screen.getByText(/저장됨/)).toBeInTheDocument()
+  })
+})

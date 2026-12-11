@@ -103,6 +103,6 @@ describe('plannedStarts·workLog 정규화 (2차 진단 P3-⑬)', () => {
     storage.setItem('ai-task-manager', JSON.stringify({ ...emptyData(), tasks: [task] }))
     const loaded = new LocalStorageRepository(storage).load()!
     expect(loaded.tasks[0].plannedStarts).toEqual({ '2026-12-07': '09:00' })
-    expect((loaded.tasks[0] as Record<string, unknown>).workLog).toBeUndefined()
+    expect((loaded.tasks[0] as unknown as Record<string, unknown>).workLog).toBeUndefined()
   })
 })

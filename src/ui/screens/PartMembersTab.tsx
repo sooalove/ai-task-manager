@@ -108,14 +108,14 @@ export function PartMembersTab() {
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <PeriodBar scale={pd.scale} onScale={pd.setScale} label={pd.label} onPrev={pd.prev} onToday={pd.today} onNext={pd.next} />
-        <span className="hidden text-xs text-ink-faint lg:inline">
+        <span className="hidden text-xs text-ink-faint sm:inline">
           💡 가동률 칸을 클릭하면 연차·반차·가용시간을 등록할 수 있습니다
         </span>
         <div className="ml-auto flex gap-1.5">
           {filterBtn('ALL', '전체 인원')}
           {filterBtn('OVERLOAD', '🔥 과부하만')}
           {filterBtn('IDLE', '🟡 여유만')}
-          {filterBtn('RISK', '🚨 지연임박만')}
+          {filterBtn('RISK', '🚨 지연 임박만')}
         </div>
       </div>
       <TimelineScroller className="ui-card max-h-[75vh] overflow-auto" scrollToToday={pd.scale === 'month' && pd.showsToday}>
