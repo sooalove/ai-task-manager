@@ -76,6 +76,7 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
           value={t.prerequisites ?? ''}
           onChange={(v) => saveField({ prerequisites: v || undefined })}
           initialPreview={Boolean(t.prerequisites?.trim())}
+          escapeAction="preview"
           placeholder="착수·완료 전 필요한 권한·데이터·선행 작업"
         />
 
@@ -117,6 +118,7 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
           value={t.description ?? ''}
           onChange={(v) => saveField({ description: v || undefined })}
           initialPreview={Boolean(t.description?.trim())}
+          escapeAction="preview"
           placeholder={'마크다운 지원 — # 제목, - 목록, - [ ] 체크, **굵게**'}
         />
         {saveNote && (saveNote.ok

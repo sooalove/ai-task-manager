@@ -150,3 +150,30 @@ describe('개선 요청 게시판 위젯', () => {
     expect(useAppStore.getState().data.feedback[0].replies[0].body).toBe('고친 답글')
   })
 })
+
+describe('게시판 마크다운 (작성 경험 개편)', () => {
+  afterEach(() => cleanup())
+
+  it('본문이 마크다운으로 렌더되고, 기존 평문 글은 줄바꿈이 그대로 보인다', () => {
+    seedAs('박대리', (me) => [
+      post({ id: 'f1', partId: me.partId, title: '서식 글', body: '# 재현 절차\n- [ ] 로그인' }),
+      post({ id: 'f2', partId: me.partId, title: '평문 글', body: '줄1\n줄2' }),
+    ])
+    render(<FeedbackWidget />)
+    openBoard()
+    fireEvent.click(screen.getByText('서식 글'))
+    expect(screen.getByRole('heading', { name: '재현 절차' })).toBeInTheDocument()
+    fireEvent.click(screen.getByText('← 목록'))
+    fireEvent.click(screen.getByText('평문 글'))
+    const para = screen.getByText(/줄1/) // joinLines가 텍스트·<br>를 한 문단에 섞는다
+    expect(para.querySelector('br')).not.toBeNull()
+  })
+
+  it('답글 입력에도 서식 툴바(dense)가 있다', () => {
+    seedAs('박대리', (me) => [post({ id: 'f1', partId: me.partId })])
+    render(<FeedbackWidget />)
+    openBoard()
+    fireEvent.click(screen.getByText('저장 오류'))
+    expect(screen.getByRole('toolbar', { name: '답글 서식' })).toBeInTheDocument()
+  })
+})

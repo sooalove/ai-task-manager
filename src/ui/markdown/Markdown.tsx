@@ -72,11 +72,12 @@ const isBlockStart = (line: string) =>
   CODE_FENCE.test(line) || HEADING.test(line) || DIVIDER.test(line.trim()) ||
   QUOTE.test(line) || CHECK.test(line) || BULLET.test(line) || ORDERED.test(line)
 
-function parseBlocks(text: string): ReactNode[] {
+function parseBlocks(text: string, onToggleCheckbox?: (index: number) => void): ReactNode[] {
   const lines = text.replace(/\r\n/g, '\n').split('\n')
   const out: ReactNode[] = []
   let i = 0
   let key = 0
+  let checkIndex = 0 // 문서 전체 체크박스 순번 — toggleCheckboxAt과 같은 셈법
 
   while (i < lines.length) {
     const line = lines[i]
@@ -123,17 +124,29 @@ function parseBlocks(text: string): ReactNode[] {
     }
 
     if (CHECK.test(line)) {
-      const items: { done: boolean; body: string }[] = []
+      const items: { done: boolean; body: string; index: number }[] = []
       while (i < lines.length && CHECK.test(lines[i])) {
         const m = CHECK.exec(lines[i])!
-        items.push({ done: m[2].toLowerCase() === 'x', body: m[3] })
+        items.push({ done: m[2].toLowerCase() === 'x', body: m[3], index: checkIndex++ })
         i++
       }
       out.push(
         <ul key={key++} className="flex flex-col gap-0.5">
           {items.map((it, j) => (
             <li key={j}>
-              <span aria-hidden className="mr-1.5">{it.done ? '☑' : '☐'}</span>
+              {onToggleCheckbox ? (
+                // GitHub 태스크 리스트처럼 미리보기에서 바로 체크 — 원문의 [ ]/[x]를 되쓴다
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={it.done}
+                  aria-label={it.body}
+                  className="btn-quiet mr-1.5 inline-flex h-5 w-5 items-center justify-center rounded align-middle"
+                  onClick={(e) => { e.stopPropagation(); onToggleCheckbox(it.index) }}
+                >{it.done ? '☑' : '☐'}</button>
+              ) : (
+                <span aria-hidden className="mr-1.5">{it.done ? '☑' : '☐'}</span>
+              )}
               {it.done
                 ? <span className="text-ink-faint line-through">{renderInline(it.body)}</span>
                 : renderInline(it.body)}
@@ -199,8 +212,13 @@ function parseBlocks(text: string): ReactNode[] {
   return out
 }
 
-export function Markdown({ text, className = '' }: { text: string; className?: string }) {
-  const blocks = parseBlocks(text)
+export function Markdown({ text, className = '', onToggleCheckbox }: {
+  text: string
+  className?: string
+  /** 미리보기에서 n번째 체크박스를 눌렀을 때 — 원문을 되쓰는 쪽(MarkdownField)이 처리 */
+  onToggleCheckbox?: (index: number) => void
+}) {
+  const blocks = parseBlocks(text, onToggleCheckbox)
   if (blocks.length === 0) return null
   return (
     <div className={`flex flex-col gap-1.5 text-sm leading-relaxed break-words ${className}`}>

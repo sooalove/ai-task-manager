@@ -682,3 +682,25 @@ describe('분량 합계 일관성 · 레일 범례 (2차 진단 H8·L22)', () =>
     expect(screen.getByText(/진한 칸일수록/)).toBeInTheDocument()
   })
 })
+
+describe('패널 Esc = 미리보기 복귀 (모달 아님)', () => {
+  beforeEach(() => {
+    resetSessionView()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('실행 패널의 작성 칸에서 Esc를 누르면 미리보기로 돌아간다', () => {
+    render(<MyDashboard />)
+    fireEvent.click(screen.getByRole('button', { name: '일' }))
+    fireEvent.click(screen.getByRole('button', { name: '상세 내용 작성' }))
+    fireEvent.change(screen.getByLabelText('상세 내용'), { target: { value: '내용' } })
+    fireEvent.keyDown(screen.getByLabelText('상세 내용'), { key: 'Escape' })
+    expect(screen.queryByLabelText('상세 내용')).toBeNull() // 미리보기 복귀
+  })
+})

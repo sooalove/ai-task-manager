@@ -4,6 +4,8 @@ import { FEEDBACK_STATUSES } from '../../types'
 import { useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
 import { Modal } from '../components/Modal'
+import { Markdown } from '../markdown/Markdown'
+import { MarkdownField } from '../markdown/MarkdownField'
 
 type Tone = NonNullable<ComponentProps<typeof Badge>['tone']>
 
@@ -198,8 +200,7 @@ function PostDetail({ postId, me, onBack }: { postId: ID; me: Member; onBack: ()
           </select>
           <input aria-label="글 제목 수정" className="field text-sm" value={editTitle}
             onChange={(e) => setEditTitle(e.target.value)} />
-          <textarea aria-label="글 내용 수정" className="field min-h-24 text-sm" value={editBody}
-            onChange={(e) => setEditBody(e.target.value)} />
+          <MarkdownField name="글 내용 수정" value={editBody} onChange={setEditBody} rows={8} />
           <div className="flex justify-end gap-2">
             <button className="btn btn-ghost px-2.5 py-1 text-xs" onClick={() => setEditing(false)}>취소</button>
             <button className="btn btn-primary px-2.5 py-1 text-xs"
@@ -220,7 +221,7 @@ function PostDetail({ postId, me, onBack }: { postId: ID; me: Member; onBack: ()
             {post.authorName} · {day(post.createdAt)}
             {post.editedAt && <span> · 수정됨 {day(post.editedAt)}</span>}
           </p>
-          <p className="text-sm whitespace-pre-wrap">{post.body}</p>
+          <Markdown text={post.body} />
           {canEditPost && (
             <div className="flex gap-1.5">
               <button
@@ -271,8 +272,8 @@ function PostDetail({ postId, me, onBack }: { postId: ID; me: Member; onBack: ()
               </div>
               {replyEditing === r.id ? (
                 <div className="mt-1 flex flex-col gap-1.5">
-                  <textarea aria-label="답글 내용 수정" className="field min-h-14 text-sm"
-                    value={replyDraft} onChange={(e) => setReplyDraft(e.target.value)} />
+                  <MarkdownField name="답글 내용 수정" value={replyDraft} onChange={setReplyDraft}
+                    density="dense" rows={3} />
                   <div className="flex justify-end gap-1.5">
                     <button className="btn btn-ghost px-2 py-0.5 text-xs" onClick={() => setReplyEditing(null)}>취소</button>
                     <button className="btn btn-primary px-2 py-0.5 text-xs"
@@ -283,21 +284,19 @@ function PostDetail({ postId, me, onBack }: { postId: ID; me: Member; onBack: ()
                   </div>
                 </div>
               ) : (
-                <p className="mt-0.5 text-sm whitespace-pre-wrap">{r.body}</p>
+                <div className="mt-0.5"><Markdown text={r.body} /></div>
               )}
             </div>
           )
         })}
-        <div className="flex items-start gap-2">
-          <textarea
-            aria-label="답글"
-            className="field min-h-16 flex-1 text-sm"
+        <div className="flex flex-col gap-1.5">
+          <MarkdownField
+            name="답글" value={reply} onChange={setReply}
+            density="dense" rows={3}
             placeholder="진행 상황이나 의견을 남겨주세요"
-            value={reply}
-            onChange={(e) => setReply(e.target.value)}
           />
           <button
-            className="btn btn-primary px-3 py-1.5 text-xs"
+            className="btn btn-primary self-end px-3 py-1.5 text-xs"
             onClick={() => {
               if (act(store.addFeedbackReply(post.id, reply))) setReply('')
             }}
@@ -337,15 +336,10 @@ function NewPostForm({ onDone }: { onDone: () => void }) {
           onChange={(e) => setTitle(e.target.value)}
         />
       </label>
-      <label className="flex flex-col gap-1 text-xs font-semibold text-ink-soft">
-        내용
-        <textarea
-          className="field min-h-28 text-sm font-normal"
-          placeholder="상황, 기대한 동작, 실제 동작을 적어주시면 반영이 빨라집니다"
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-        />
-      </label>
+      <MarkdownField
+        name="내용" value={body} onChange={setBody} rows={10}
+        placeholder="상황, 기대한 동작, 실제 동작을 적어주시면 반영이 빨라집니다"
+      />
       {notice && <p className="text-xs text-risk-text">{notice}</p>}
       <div className="flex justify-end gap-2">
         <button className="btn btn-ghost px-3 py-1.5 text-xs" onClick={onDone}>취소</button>
