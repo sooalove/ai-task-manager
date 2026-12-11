@@ -36,7 +36,17 @@ export function migrate(raw: unknown): AppData {
       ...s,
       customFields: Array.isArray(s.customFields) ? s.customFields : [],
     })),
-    tasks: merged.tasks.map((t) => ({ ...t, checklist: Array.isArray(t.checklist) ? t.checklist : [] })),
+    tasks: merged.tasks.map((t) => {
+      // plannedStarts 정규화('HH:mm'만 유지) + 철회된 workLog 잔존 필드 제거
+      const ps = Object.entries((t as { plannedStarts?: Record<string, unknown> }).plannedStarts ?? {})
+        .filter((e): e is [string, string] => typeof e[1] === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(e[1]))
+      const { workLog: _dropped, ...rest } = t as typeof t & { workLog?: unknown }
+      return {
+        ...rest,
+        checklist: Array.isArray(t.checklist) ? t.checklist : [],
+        plannedStarts: ps.length > 0 ? Object.fromEntries(ps) : undefined,
+      }
+    }),
   }
 }
 

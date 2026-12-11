@@ -548,3 +548,45 @@ describe('동기화 효율·충돌', () => {
     expect(t.title).toBe('v2') // 늦은 쪽이 이기지 않는다
   })
 })
+
+describe('백업 (2차 진단 P1-④)', () => {
+  it('backupDb는 WAL 내용까지 포함한 전체 스냅샷을 만들고 오래된 세대를 정리한다', async () => {
+    const { mkdtempSync, readdirSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { backupDb, openDb } = await import('./db.js')
+    const dir = mkdtempSync(join(tmpdir(), 'aitm-bk-'))
+    const { base } = ctx
+    const { body } = await setup(base)
+    const auth = { authorization: `Bearer ${body.token}` }
+    await api(base, '/api/ops', { method: 'POST', headers: auth, body: { ops: [{ op: 'upsert', collection: 'tasks', id: 'bt', data: {
+      id: 'bt', partId: body.partId, title: '백업 확인', startDate: '2026-12-07', endDate: '2026-12-11',
+      status: 'TODO', estimatedHours: 1, progress: 0, checklist: [],
+    } }] } })
+    const f1 = backupDb(ctx.db, dir, 2)
+    backupDb(ctx.db, dir, 2)
+    backupDb(ctx.db, dir, 2)
+    const files = readdirSync(dir).filter((f) => f.endsWith('.db'))
+    expect(files).toHaveLength(2) // keep=2 세대만 남는다
+    // 스냅샷을 열어 데이터가 온전한지 확인
+    const snap = openDb(f1.endsWith(files[0]) || f1.endsWith(files[1]) ? f1 : join(dir, files[0]))
+    const row = snap.prepare("SELECT data FROM entities WHERE collection='tasks' AND id='bt'").get()
+    expect(row).toBeTruthy()
+  })
+})
+
+describe('마이그레이션 v2 — workLog 잔존 필드 정리', () => {
+  it('v1 상태의 DB에서 tasks의 workLog를 제거하며 버전이 2가 된다', () => {
+    const { db } = ctx
+    // v1 상태 재현: 버전을 1로 되돌리고 workLog가 남은 옛 문서를 넣는다
+    db.prepare("UPDATE meta SET value = '1' WHERE key = 'dbSchemaVersion'").run()
+    db.prepare('INSERT INTO entities (collection, id, data, updated_at) VALUES (?, ?, ?, ?)')
+      .run('tasks', 'old1', JSON.stringify({ id: 'old1', title: '옛 문서', workLog: { '2026-12-09': 2 } }), 'x')
+    runMigrations(db)
+    expect(dbSchemaVersion(db)).toBe(CURRENT_DB_VERSION)
+    expect(CURRENT_DB_VERSION).toBeGreaterThanOrEqual(2)
+    const doc = JSON.parse(db.prepare("SELECT data FROM entities WHERE id='old1'").get().data)
+    expect(doc.workLog).toBeUndefined()
+    expect(doc.title).toBe('옛 문서') // 나머지 필드는 보존
+  })
+})

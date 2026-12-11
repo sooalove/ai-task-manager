@@ -89,3 +89,20 @@ describe('기존 저장 데이터 마이그레이션', () => {
   })
 })
 
+
+describe('plannedStarts·workLog 정규화 (2차 진단 P3-⑬)', () => {
+  it('plannedStarts의 형식 위반 값은 버리고, 철회된 workLog 필드는 제거한다', () => {
+    const storage = mkStorage()
+    const task = {
+      id: 't1', partId: 'p1', cycleType: 'SINGLE', title: 't',
+      startDate: '2026-12-07', endDate: '2026-12-08', status: 'TODO',
+      estimatedHours: 1, progress: 0, checklist: [], createdAt: '', updatedAt: '',
+      plannedStarts: { '2026-12-07': '09:00', '2026-12-08': 930, bad: '25:99' },
+      workLog: { '2026-12-07': 2 },
+    }
+    storage.setItem('ai-task-manager', JSON.stringify({ ...emptyData(), tasks: [task] }))
+    const loaded = new LocalStorageRepository(storage).load()!
+    expect(loaded.tasks[0].plannedStarts).toEqual({ '2026-12-07': '09:00' })
+    expect((loaded.tasks[0] as Record<string, unknown>).workLog).toBeUndefined()
+  })
+})

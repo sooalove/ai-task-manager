@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "dev:server": "node --watch server/index.js",
     "start": "node server/index.js",
+    "backup": "node server/backup.js",
     "docker:up": "docker compose up -d --build",
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f"

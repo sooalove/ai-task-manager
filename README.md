@@ -22,7 +22,10 @@ npm run docker:down   # 중지
 ```
 
 데이터는 SQLite 파일 하나(`./data/app.db`)에 저장되며 컨테이너를 지워도 남습니다.
-**백업은 이 파일을 복사하면 됩니다.** (설정 화면의 JSON 내보내기도 사용 가능)
+**백업은 서버가 자동으로 합니다** — 기동 시 + 24시간마다 `./data/backups/`에 WAL 내용까지 포함한
+전체 스냅샷을 남기고 14세대를 보관합니다 (`npm run backup`으로 수동 실행도 가능).
+`app.db` 파일을 직접 `cp`로 복사하면 WAL에만 있는 최근 커밋이 빠질 수 있으니,
+수동 백업은 반드시 `npm run backup`(또는 `sqlite3 app.db ".backup 대상파일"`)을 쓰세요.
 
 포트를 바꾸려면 `PORT=9000 docker compose up -d`.
 

@@ -1,6 +1,8 @@
 // SQLite 스키마와 질의 — Node 24 내장 node:sqlite (네이티브 빌드 없음)
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID, scryptSync, randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 
 /** 공유 컬렉션: 클라이언트 AppData의 배열 필드와 1:1 */
 export const COLLECTIONS = ['parts', 'members', 'tasks', 'templates', 'capacityOverrides', 'settings', 'feedback']
@@ -47,6 +49,22 @@ const SESSION_DAYS = 30
 export const DB_MIGRATIONS = [
   // 기본 스키마는 CREATE IF NOT EXISTS로 보장되므로 v1은 버전 기록만 한다
   { version: 1, name: 'baseline', up: () => {} },
+  // v2: 철회된 일자별 기록(workLog) 잔존 필드를 tasks 문서에서 제거한다 — 나머지 필드는 보존
+  {
+    version: 2,
+    name: 'strip-worklog',
+    up: (db) => {
+      const rows = db.prepare("SELECT id, data FROM entities WHERE collection = 'tasks'").all()
+      const update = db.prepare("UPDATE entities SET data = ? WHERE collection = 'tasks' AND id = ?")
+      for (const r of rows) {
+        const doc = JSON.parse(r.data)
+        if ('workLog' in doc) {
+          delete doc.workLog
+          update.run(JSON.stringify(doc), r.id)
+        }
+      }
+    },
+  },
 ]
 export const CURRENT_DB_VERSION = DB_MIGRATIONS[DB_MIGRATIONS.length - 1].version
 
@@ -78,6 +96,22 @@ export function openDb(file) {
   db.exec(SCHEMA)
   runMigrations(db)
   return db
+}
+
+/**
+ * 전체 스냅샷 백업 — VACUUM INTO는 WAL에만 있는 커밋까지 포함한 일관된 사본을 만든다.
+ * keep 세대만 남기고 오래된 백업을 정리한다. 반환: 백업 파일 경로.
+ */
+export function backupDb(db, dir, keep = 14) {
+  mkdirSync(dir, { recursive: true })
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  let file = join(dir, `app-${stamp}.db`)
+  let n = 1
+  while (existsSync(file)) file = join(dir, `app-${stamp}-${++n}.db`)
+  db.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`)
+  const old = readdirSync(dir).filter((f) => /^app-.*\.db$/.test(f)).sort()
+  for (const f of old.slice(0, Math.max(0, old.length - keep))) rmSync(join(dir, f))
+  return file
 }
 
 const nowISO = () => new Date().toISOString()
