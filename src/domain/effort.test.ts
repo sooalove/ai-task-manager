@@ -83,7 +83,7 @@ describe('splitPeriod (기간을 영업일 기준 N개 구간으로)', () => {
 
 describe('workLogTotals — 날짜별 수행시간 합계', () => {
   it('여러 TASK의 같은 날짜 기록을 합산하고, 기록 없는 날은 0으로 두지 않는다', () => {
-    const tasks = [
+    const tasks: Array<{ workLog?: Record<string, number> }> = [
       { workLog: { '2026-12-07': 2, '2026-12-08': 1.5 } },
       { workLog: { '2026-12-08': 3 } },
       {}, // workLog 없는 TASK
