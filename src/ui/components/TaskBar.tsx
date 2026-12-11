@@ -1,6 +1,7 @@
 import type { PartSettings } from '../../types'
 import { isAtRisk } from '../../domain/risk'
 import type { TaskView } from '../../domain/progress'
+import { dailyHoursForTask } from '../../domain/workload'
 import { barSpan } from '../ganttUtils'
 import { fmtH } from '../format'
 import { effortOutlook } from '../../domain/effort'
@@ -57,8 +58,13 @@ export function TaskBar({ view, days, todayISO, settings, onClick, fill }: {
     : ''
   const look = LOOK[state]
   const progress = Math.min(100, Math.max(0, view.progress))
-  // 월 단위의 짧은 바: 전체 문구 대신 공수만 축약 표기하고, 전체 정보는 호버 팝업으로
-  const narrow = span.span <= 2 && days.length > 7
+  // 여러 날에 걸친 바: 총 공수 대신 하루 분량을 날짜 칸마다 표기 (가동률과 같은 균등 분배)
+  const daily = dailyHoursForTask(view, settings)
+  const perDay = span.span >= 2
+  const spanDays = perDay ? days.slice(span.col - 1, span.col - 1 + span.span) : []
+  const perDayLabel = `${Math.round(daily.hoursPerDay * 10) / 10}h`
+  // 월 단위의 짧은 하루 바: 공수만 축약 표기하고, 전체 정보는 호버 팝업으로
+  const narrow = span.span === 1 && days.length > 7
   return (
     <button
       type="button"
@@ -67,7 +73,7 @@ export function TaskBar({ view, days, todayISO, settings, onClick, fill }: {
       className={`group/bar relative isolate w-full min-w-[12px] self-center rounded-md border border-l-[3px] text-left text-xs transition-shadow hover:z-20 hover:shadow-raise ${
         narrow ? 'overflow-visible' : 'overflow-hidden'
       } ${look.frame}`}
-      title={`${view.task.title} — ${fmtH(view.estimatedHours)} · ${view.progress}%`}
+      title={`${view.task.title} — 총 ${fmtH(view.estimatedHours)} · ${view.progress}%${effortNote}`}
     >
       {state === 'done' && (
         <span aria-hidden className={`absolute inset-0 -z-10 rounded-[2px] ${look.fill}`} />
@@ -77,7 +83,15 @@ export function TaskBar({ view, days, todayISO, settings, onClick, fill }: {
           className={`absolute inset-y-0 left-0 -z-10 overflow-hidden rounded-l-[2px] ${look.fill}`}
           style={{ width: `${progress}%` }} />
       )}
-      {narrow ? (
+      {perDay ? (
+        <span className="grid" style={{ gridTemplateColumns: `repeat(${span.span}, minmax(0,1fr))` }}>
+          {spanDays.map((d) => (
+            <span key={d} className={`truncate px-0.5 py-[5px] text-center text-[10px] font-semibold leading-4 ${look.text}`}>
+              {daily.dates.includes(d) ? perDayLabel : ''}
+            </span>
+          ))}
+        </span>
+      ) : narrow ? (
         <span className={`block truncate px-1 py-[5px] text-center text-[10px] font-semibold leading-4 ${look.text}`}>
           {fmtH(view.estimatedHours)}
         </span>

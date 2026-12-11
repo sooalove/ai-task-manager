@@ -157,8 +157,6 @@ export interface AppStore {
   updateTask(id: ID, patch: Partial<TaskInput>): ActionResult
   deleteTask(id: ID): void
   toggleChecklistItem(taskId: ID, itemId: ID): void
-  /** 일자별 수행시간 기록 — 0이면 그 날짜 기록 삭제, 기록 시 예정 TASK는 진행 중으로 */
-  setWorkHours(taskId: ID, date: string, hours: number): ActionResult
   setProgress(taskId: ID, progress: number): void
   setStatus(taskId: ID, status: TaskStatus): void
   completeTask(taskId: ID, actualHours?: number): CompleteOutcome
@@ -706,33 +704,6 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
             status: t.status === 'TODO' && started ? 'IN_PROGRESS' : t.status,
           }
         })
-      },
-
-      setWorkHours(taskId, date, hours) {
-        const d = get().data
-        const t = d.tasks.find((x) => x.id === taskId)
-        if (!t) return { ok: false, error: 'TASK를 찾을 수 없습니다.' }
-        const unit = settingsOf(t.partId).hourUnit
-        if (hours < 0) return { ok: false, error: '수행시간은 0 이상이어야 합니다.' }
-        if (Math.abs(Math.round(hours / unit) * unit - hours) > 1e-9) {
-          return { ok: false, error: `수행시간은 ${unit}h 단위로 입력하세요.` }
-        }
-        mapTask(taskId, (x) => {
-          const workLog = { ...x.workLog }
-          if (hours === 0) delete workLog[date]
-          else workLog[date] = hours
-          const has = Object.keys(workLog).length > 0
-          // actualHours는 기록 합계의 파생 캐시 — 공수편차 배지·템플릿 공수 학습·상위 롤업이 읽는다
-          const total = Math.round(Object.values(workLog).reduce((s, h) => s + h, 0) * 100) / 100
-          return {
-            ...x,
-            workLog: has ? workLog : undefined,
-            actualHours: has ? total : undefined,
-            // 실적을 적었다는 것은 착수했다는 뜻 (체크리스트 체크와 같은 규칙)
-            status: x.status === 'TODO' && hours > 0 ? 'IN_PROGRESS' : x.status,
-          }
-        })
-        return { ok: true }
       },
 
       setProgress(taskId, progress) {

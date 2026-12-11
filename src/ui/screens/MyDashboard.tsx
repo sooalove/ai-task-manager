@@ -2,7 +2,8 @@ import { Fragment, useState, type DragEvent } from 'react'
 import { addDays, differenceInCalendarDays } from 'date-fns'
 import type { ID } from '../../types'
 import { toDate, toISO } from '../../domain/dates'
-import { effortOutlook, workLogTotals } from '../../domain/effort'
+import { effortOutlook } from '../../domain/effort'
+import { dailyHoursForTask, memberDayLoads } from '../../domain/workload'
 import { buildTaskViews, flattenViews, type TaskView } from '../../domain/progress'
 import { fieldOptionLabel, headerFields } from '../../domain/customFields'
 import { isSeriesLast } from '../../domain/recurrence'
@@ -42,7 +43,7 @@ function SummaryCard({ label, items, dot, note }: {
 
 export function MyDashboard() {
   const store = useAppStore()
-  const { tasks, members, settings } = partData(store.data)
+  const { tasks, members, settings, overrides } = partData(store.data)
   const me = store.data.currentMemberId
   const pd = usePeriod()
   const today = todayISO()
@@ -63,8 +64,12 @@ export function MyDashboard() {
 
   const views = buildTaskViews(tasks)
   const mine = flattenViews(views).filter((v) => !v.isParent && v.task.assigneeId === me)
-  // 날짜 헤더에 보여줄 내 일자별 수행시간 합계
-  const dayTotals = workLogTotals(mine.map((v) => v.task), pd.days)
+  // 날짜 헤더에 보여줄 내 일자별 분량 합계 — 가동률(파트원별 현황)과 같은 균등 분배
+  const dayTotals = Object.fromEntries(
+    memberDayLoads({ memberId: me, views, dates: pd.days, overrides, settings, todayISO: today })
+      .filter((l) => l.hours > 0)
+      .map((l) => [l.date, l.hours]),
+  )
   const buckets = {
     todo: mine.filter((v) => v.status === 'TODO'),
     doing: mine.filter((v) => v.status === 'IN_PROGRESS'),
@@ -108,15 +113,12 @@ export function MyDashboard() {
 
   // ── 실행 패널 선택 — 일 뷰는 항상 하나가 선택된 상태를 유지한다
   const visibleLeaves = groups.flatMap((g) => g.visible)
-  // 실행 우선순위: 오늘 아직 안 만진 진행 중 → 진행 중 → 지연 임박 → 예정 → 완료
-  const rank = (v: TaskView) => {
-    const todayH = v.task.workLog?.[today] ?? 0
-    return v.status === 'DONE' ? 4
-      : v.status === 'IN_PROGRESS' && todayH === 0 ? 0
-      : v.status === 'IN_PROGRESS' ? 1
-      : isAtRisk(v, today, settings) ? 2
-      : 3
-  }
+  // 실행 우선순위: 진행 중 → 지연 임박 → 예정 → 완료
+  const rank = (v: TaskView) =>
+    v.status === 'DONE' ? 3
+      : v.status === 'IN_PROGRESS' ? 0
+      : isAtRisk(v, today, settings) ? 1
+      : 2
   const sortedLeaves = [...visibleLeaves].sort((a, b) =>
     rank(a) - rank(b) || a.endDate.localeCompare(b.endDate) ||
     b.estimatedHours - a.estimatedHours || a.task.title.localeCompare(b.task.title))
@@ -218,13 +220,14 @@ export function MyDashboard() {
     )
   }
 
-  // 일 뷰 리스트 행 — 상태는 왼쪽 3px 엣지로, 오른쪽은 오늘 기록 시간
+  // 일 뷰 리스트 행 — 상태는 왼쪽 3px 엣지로, 오른쪽은 그 날의 분량
   const EDGE = { done: 'bg-ink/25', risk: 'bg-risk', doing: 'bg-doing', todo: 'bg-todo' } as const
   const listRow = (v: TaskView) => {
     const state = v.status === 'DONE' ? 'done'
       : isAtRisk(v, today, settings) ? 'risk'
       : v.status === 'IN_PROGRESS' ? 'doing' : 'todo'
-    const todayH = v.task.workLog?.[today] ?? 0
+    const daily = dailyHoursForTask(v, settings)
+    const dayH = daily.dates.includes(pd.days[0]) ? Math.round(daily.hoursPerDay * 10) / 10 : 0
     const sel = effectiveId === v.task.id
     const checks = v.task.checklist
     return (
@@ -241,7 +244,7 @@ export function MyDashboard() {
             v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : ''
           }`}>{v.task.title}</span>
           <span className="shrink-0 text-xs font-semibold">
-            {todayH > 0 ? fmtH(todayH) : <span className="font-normal text-ink-faint/60">·</span>}
+            {dayH > 0 ? `${dayH}h` : <span className="font-normal text-ink-faint/60">·</span>}
           </span>
         </span>
         <span className="flex w-full items-center gap-1.5">
@@ -308,7 +311,7 @@ export function MyDashboard() {
         <div className="ui-card flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
           <span className="font-semibold">{pd.showsToday ? '오늘 ' : ''}{pd.label}</span>
           <span className="text-ink-soft">할 일 <b className="text-ink">{sortedLeaves.filter((v) => v.status !== 'DONE').length}</b>건</span>
-          <span className="text-ink-soft">기록 <b className="text-ink">{fmtH(dayTotals[pd.days[0]] ?? 0)}</b></span>
+          <span className="text-ink-soft">분량 <b className="text-ink">{fmtH(dayTotals[pd.days[0]] ?? 0)}</b></span>
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-3">

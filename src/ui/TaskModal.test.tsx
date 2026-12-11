@@ -689,25 +689,3 @@ describe('상세 내용 마크다운', () => {
   })
 })
 
-describe('완료 처리와 일자별 수행시간', () => {
-  beforeEach(() => {
-    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
-  })
-  afterEach(() => cleanup())
-
-  it('일자별 수행시간 합계가 있으면 실제 공수 기본값이 된다', () => {
-    const store = useAppStore.getState()
-    const r = store.createTask({
-      title: '기록된 작업', cycleType: 'SINGLE',
-      startDate: '2026-12-07', endDate: '2026-12-09',
-      estimatedHours: 8, progress: 50, checklist: [],
-      assigneeId: store.data.currentMemberId,
-    })
-    const id = r.ok ? r.id : ''
-    store.setWorkHours(id, '2026-12-07', 2)
-    store.setWorkHours(id, '2026-12-08', 1.5)
-    render(<CompleteDialog taskId={id} onClose={() => {}} />)
-    expect(screen.getByRole('spinbutton')).toHaveValue(3.5)
-    expect(screen.getByText(/기록 합계 3\.5h/)).toBeInTheDocument()
-  })
-})

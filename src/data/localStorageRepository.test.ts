@@ -89,26 +89,3 @@ describe('기존 저장 데이터 마이그레이션', () => {
   })
 })
 
-describe('workLog 정규화', () => {
-  it('잘못된 workLog 값(숫자 아님·0 이하)을 제거하고, 전부 무효면 필드를 지운다', () => {
-    const storage = mkStorage()
-    const base = { ...emptyData() }
-    const task = (id: string, workLog: unknown) => ({
-      id, partId: 'p1', cycleType: 'SINGLE', title: id,
-      startDate: '2026-12-07', endDate: '2026-12-08', status: 'TODO',
-      estimatedHours: 1, progress: 0, checklist: [], createdAt: '', updatedAt: '', workLog,
-    })
-    storage.setItem('ai-task-manager', JSON.stringify({
-      ...base,
-      tasks: [
-        task('t1', { '2026-12-07': 2, bad: 'x', zero: 0, neg: -1 }),
-        task('t2', { zero: 0 }),
-        task('t3', undefined),
-      ],
-    }))
-    const loaded = new LocalStorageRepository(storage).load()!
-    expect(loaded.tasks[0].workLog).toEqual({ '2026-12-07': 2 })
-    expect(loaded.tasks[1].workLog).toBeUndefined()
-    expect(loaded.tasks[2].workLog).toBeUndefined()
-  })
-})

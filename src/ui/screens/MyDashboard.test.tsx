@@ -312,19 +312,33 @@ describe('바와 제목 분리', () => {
     vi.useRealTimers()
   })
 
-  it('바 안에는 공수·진행률만, 제목은 바 밖에 따로 보인다', () => {
+  it('여러 날 바는 총 공수 대신 일자별 분량을 칸마다 보여준다 (3h·3일 → 1h/1h/1h)', () => {
     const me = useAppStore.getState().data.loggedInMemberId!
     const r = useAppStore.getState().createTask({
-      title: '분리 확인', cycleType: 'SINGLE', assigneeId: me,
-      startDate: '2026-12-07', endDate: '2026-12-08',
+      title: '분배 확인', cycleType: 'SINGLE', assigneeId: me,
+      startDate: '2026-12-09', endDate: '2026-12-11', // 영업일 3일
+      estimatedHours: 3, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    render(<MyDashboard />)
+    const bar = within(screen.getByTestId(`bar-drag-${r.id}`)).getByRole('button')
+    expect(bar).not.toHaveTextContent('분배 확인') // 제목은 바 밖에
+    expect(bar).not.toHaveTextContent('3.0h') // 총 공수가 아니라
+    expect(within(bar).getAllByText('1h')).toHaveLength(3) // 날짜 칸마다 하루 분량
+    expect(screen.getAllByText('분배 확인').length).toBeGreaterThan(0)
+  })
+
+  it('하루짜리 바는 기존처럼 공수·진행률을 보여준다', () => {
+    const me = useAppStore.getState().data.loggedInMemberId!
+    const r = useAppStore.getState().createTask({
+      title: '하루 작업', cycleType: 'SINGLE', assigneeId: me,
+      startDate: '2026-12-09', endDate: '2026-12-09',
       estimatedHours: 2, progress: 0, checklist: [],
     })
     if (!r.ok) throw new Error(r.error)
     render(<MyDashboard />)
     const bar = within(screen.getByTestId(`bar-drag-${r.id}`)).getByRole('button')
-    expect(bar).not.toHaveTextContent('분리 확인')
     expect(bar).toHaveTextContent('2.0h · 0%')
-    expect(screen.getAllByText('분리 확인').length).toBeGreaterThan(0)
   })
 })
 
@@ -442,17 +456,12 @@ describe('날짜별 수행시간 합계 헤더', () => {
     vi.useRealTimers()
   })
 
-  it('주간 뷰 날짜 아래에 내 TASK(실행 단위)의 일자별 수행시간 합계가 보인다', () => {
-    const store = useAppStore.getState()
-    const me = store.data.currentMemberId!
-    // 합계는 실행 단위(하위 leaf) 기준 — 상위(묶음) TASK의 기록은 집계하지 않는다
-    const mine = store.data.tasks.find(
-      (t) => t.parentTaskId && t.assigneeId === me && t.status !== 'DONE')!
-    expect(store.setWorkHours(mine.id, '2026-12-07', 2)).toMatchObject({ ok: true })
-    expect(store.setWorkHours(mine.id, '2026-12-08', 1.5)).toMatchObject({ ok: true })
+  it('주간 뷰 날짜 아래에 내 TASK 일자별 분량 합계가 보인다 (가동률과 같은 분배)', () => {
+    // 시드의 박대리: 운영 배포 및 점검 6h (12-09~12-10 영업일 2일 → 일 3h)
     render(<MyDashboard />)
-    expect(screen.getByText('2h')).toBeInTheDocument()
-    expect(screen.getByText('1.5h')).toBeInTheDocument()
+    expect(screen.getAllByText('3h').length).toBeGreaterThan(0) // 12-09 헤더 합계
+    // 분량 없는 날(기록 대상 아님)은 숫자를 만들지 않는다 — 12-11은 박대리 분량 0
+    expect(screen.queryByText('0h')).toBeNull()
   })
 })
 
@@ -506,16 +515,6 @@ describe('일 뷰 실행 패널', () => {
     expect(screen.getByTestId('task-detail-panel').textContent).toContain('6.0h')
   })
 
-  it('패널 칩으로 오늘 수행시간을 가산 기록하면 TODO가 진행 중이 된다', () => {
-    render(<MyDashboard />)
-    toDayView()
-    fireEvent.click(screen.getByRole('button', { name: '+1' }))
-    expect(target().workLog).toEqual({ '2026-12-09': 1 })
-    expect(target().status).toBe('IN_PROGRESS')
-    fireEvent.click(screen.getByRole('button', { name: '+0.5' }))
-    expect(target().workLog).toEqual({ '2026-12-09': 1.5 }) // 칩은 가산
-  })
-
   it('패널에서 체크리스트를 토글하면 저장된다', () => {
     render(<MyDashboard />)
     toDayView()
@@ -523,14 +522,12 @@ describe('일 뷰 실행 패널', () => {
     expect(target().checklist.find((c) => c.text === '운영 반영')!.done).toBe(true)
   })
 
-  it('여러 날에 걸친 TASK는 일자별 기록 칸이 보이고 날짜별로 입력된다', () => {
+  it('여러 날에 걸친 TASK의 패널 헤더에 하루 분량이 함께 보인다', () => {
     render(<MyDashboard />)
     toDayView()
-    const grid = screen.getByTestId('worklog-grid')
-    const cells = within(grid).getAllByRole('spinbutton')
-    expect(cells).toHaveLength(2) // 12-09, 12-10 (영업일)
-    fireEvent.change(within(grid).getByLabelText('2026-12-10 수행시간'), { target: { value: '2' } })
-    expect(target().workLog).toEqual({ '2026-12-10': 2 })
+    // 운영 배포 및 점검: 6h / 영업일 2일 → 일 3h
+    expect(screen.getByTestId('task-detail-panel').textContent).toContain('일 3.0h')
+    expect(target().title).toBe('운영 배포 및 점검')
   })
 
   it('주간 뷰에서 제목을 클릭하면 사이드에 실행 패널이 열린다', () => {
