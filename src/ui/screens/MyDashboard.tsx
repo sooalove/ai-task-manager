@@ -10,6 +10,7 @@ import { isSeriesLast } from '../../domain/recurrence'
 import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { barSpan } from '../ganttUtils'
+import { DayPlanner } from '../components/DayPlanner'
 import { ParentRail } from '../components/ParentRail'
 import { PeriodBar } from '../components/PeriodBar'
 import { ProgressBar } from '../components/ProgressBar'
@@ -233,8 +234,10 @@ export function MyDashboard() {
     return (
       <button
         key={v.task.id} role="option" aria-selected={sel}
+        draggable
+        onDragStart={(e) => e.dataTransfer.setData('text/plain', v.task.id)}
         onClick={() => setSelectedId(v.task.id)}
-        className={`relative flex w-full flex-col gap-1 rounded-ctl border py-2 pr-2 pl-3.5 text-left transition-colors ${
+        className={`relative flex w-full cursor-grab flex-col gap-1 rounded-ctl border py-2 pr-2 pl-3.5 text-left transition-colors active:cursor-grabbing ${
           sel ? 'border-line bg-sunken shadow-card' : 'border-transparent hover:bg-sunken/70'
         }`}
       >
@@ -340,20 +343,45 @@ export function MyDashboard() {
         {pd.scale === 'day' ? (
           // 일 뷰 — 좌 리스트(무엇을) + 우 실행 패널(보고·기록). 간트는 하루짜리 열에선 정보가 없다
           <div className="grid items-start gap-4 lg:grid-cols-[clamp(260px,30vw,340px)_minmax(0,1fr)]">
-            <div role="listbox" aria-label="오늘의 TASK" className="flex min-w-0 flex-col gap-1.5">
-              {groups.length === 0 && emptyState}
-              {groups.map((g) =>
-                g.v.isParent ? (
-                  <Fragment key={g.v.task.id}>
-                    <div className="mt-2 flex min-w-0 items-center gap-1.5 px-1 first:mt-0">
-                      <span className="min-w-0 truncate text-xs font-bold">{g.v.task.title}</span>
-                      <span className="shrink-0 text-[10px] text-ink-faint">({g.visible.length})</span>
-                    </div>
-                    {g.visible.map((l) => listRow(l))}
-                  </Fragment>
-                ) : (
-                  listRow(g.visible[0])
-                ))}
+            <div className="flex min-w-0 flex-col gap-3">
+              <div role="listbox" aria-label="오늘의 TASK" className="flex min-w-0 flex-col gap-1.5">
+                {groups.length === 0 && emptyState}
+                {groups.map((g) => {
+                  // 시간대에 배치한 TASK는 리스트에서 빠지고 아래 플래너 블록으로 보인다
+                  const unplaced = g.visible.filter((l) => !l.task.plannedStarts?.[pd.days[0]])
+                  if (unplaced.length === 0) return null
+                  return g.v.isParent ? (
+                    <Fragment key={g.v.task.id}>
+                      <div className="mt-2 flex min-w-0 items-center gap-1.5 px-1 first:mt-0">
+                        <span className="min-w-0 truncate text-xs font-bold">{g.v.task.title}</span>
+                        <span className="shrink-0 text-[10px] text-ink-faint">({unplaced.length})</span>
+                      </div>
+                      {unplaced.map((l) => listRow(l))}
+                    </Fragment>
+                  ) : (
+                    listRow(unplaced[0])
+                  )
+                })}
+                {groups.length > 0 &&
+                  visibleLeaves.every((l) => l.task.plannedStarts?.[pd.days[0]]) && (
+                  <p className="m-0 px-1 text-[11px] text-ink-faint">모두 시간대에 배치했습니다.</p>
+                )}
+              </div>
+              {groups.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <p className="m-0 px-1 text-[11px] font-semibold text-ink-soft">
+                    시간대 배치 <span className="font-normal text-ink-faint">— TASK를 끌어다 놓으세요</span>
+                  </p>
+                  <DayPlanner
+                    leaves={visibleLeaves} date={pd.days[0]} todayISO={today} settings={settings}
+                    selectedId={effectiveId} onSelect={setSelectedId}
+                    onPlace={(id, t) => {
+                      store.setPlannedStart(id, pd.days[0], t)
+                      if (t) setSelectedId(id)
+                    }}
+                  />
+                </div>
+              )}
             </div>
             <div className="min-w-0">
               {panel ?? (groups.length > 0 && (

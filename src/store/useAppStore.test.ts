@@ -799,3 +799,30 @@ describe('개선 요청 게시판', () => {
   })
 })
 
+
+describe('시간대 배치(plannedStarts)', () => {
+  it('setPlannedStart: 날짜별 시작 시각을 저장·교체하고 null이면 지운다', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTask(mkInput({ title: '배치 대상' }))
+    if (!r.ok) throw new Error()
+    const t = () => store.getState().data.tasks.find((x) => x.id === r.id)!
+    expect(store.getState().setPlannedStart(r.id, '2026-12-09', '09:00')).toMatchObject({ ok: true })
+    expect(t().plannedStarts).toEqual({ '2026-12-09': '09:00' })
+    store.getState().setPlannedStart(r.id, '2026-12-09', '14:30')
+    expect(t().plannedStarts).toEqual({ '2026-12-09': '14:30' })
+    store.getState().setPlannedStart(r.id, '2026-12-10', '08:00')
+    store.getState().setPlannedStart(r.id, '2026-12-09', null)
+    expect(t().plannedStarts).toEqual({ '2026-12-10': '08:00' })
+    store.getState().setPlannedStart(r.id, '2026-12-10', null)
+    expect(t().plannedStarts).toBeUndefined()
+  })
+
+  it('setPlannedStart: HH:mm 형식이 아니면 거부한다', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTask(mkInput({ title: '형식 검사' }))
+    if (!r.ok) throw new Error()
+    expect(store.getState().setPlannedStart(r.id, '2026-12-09', '9시')).toMatchObject({ ok: false })
+    expect(store.getState().setPlannedStart(r.id, '2026-12-09', '25:00')).toMatchObject({ ok: false })
+    expect(store.getState().setPlannedStart('없는id', '2026-12-09', '09:00')).toMatchObject({ ok: false })
+  })
+})

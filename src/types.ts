@@ -74,6 +74,8 @@ export interface Task {
   estimatedHours: number
   actualHours?: number
   progress: number // 0~100 수동값. 체크리스트/롤업이 있으면 파생값이 우선
+  /** 일 뷰 시간대 배치 ('yyyy-MM-dd' → 'HH:mm' 시작 시각). 블록 길이는 하루 분량에서 파생 */
+  plannedStarts?: Record<string, string>
   checklist: ChecklistItem[]
   customFields?: Record<ID, ID> // 속성 id → 선택한 옵션 id
   seriesId?: ID // 반복 설정으로 함께 생성된 시리즈 식별자

@@ -157,6 +157,8 @@ export interface AppStore {
   updateTask(id: ID, patch: Partial<TaskInput>): ActionResult
   deleteTask(id: ID): void
   toggleChecklistItem(taskId: ID, itemId: ID): void
+  /** 일 뷰 시간대 배치 — 'HH:mm' 시작 시각, null이면 그 날짜 배치 해제 */
+  setPlannedStart(taskId: ID, date: string, time: string | null): ActionResult
   setProgress(taskId: ID, progress: number): void
   setStatus(taskId: ID, status: TaskStatus): void
   completeTask(taskId: ID, actualHours?: number): CompleteOutcome
@@ -704,6 +706,24 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
             status: t.status === 'TODO' && started ? 'IN_PROGRESS' : t.status,
           }
         })
+      },
+
+      setPlannedStart(taskId, date, time) {
+        const d = get().data
+        if (!d.tasks.some((x) => x.id === taskId)) return { ok: false, error: 'TASK를 찾을 수 없습니다.' }
+        if (time !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) {
+          return { ok: false, error: '시각은 HH:mm 형식이어야 합니다.' }
+        }
+        mapTask(taskId, (x) => {
+          const plannedStarts = { ...x.plannedStarts }
+          if (time === null) delete plannedStarts[date]
+          else plannedStarts[date] = time
+          return {
+            ...x,
+            plannedStarts: Object.keys(plannedStarts).length > 0 ? plannedStarts : undefined,
+          }
+        })
+        return { ok: true }
       },
 
       setProgress(taskId, progress) {

@@ -6,7 +6,7 @@ import { dailyHoursForTask } from '../../domain/workload'
 import { useAppStore } from '../../store/useAppStore'
 import { Badge } from './Badge'
 import { ProgressBar } from './ProgressBar'
-import { Markdown } from '../markdown/Markdown'
+import { MarkdownField } from '../markdown/MarkdownField'
 import { fmtH, STATUS_LABEL } from '../format'
 
 const round1 = (h: number) => Math.round(h * 10) / 10
@@ -62,13 +62,16 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
       </header>
 
       <div className="flex min-w-0 flex-col gap-4 px-4 py-3.5">
-        {/* ② 필요 사항 — 착수 전 확인 */}
-        {t.prerequisites?.trim() && (
-          <div className="flex flex-col gap-1">
-            <p className="m-0 text-xs font-semibold text-ink-soft">필요 사항</p>
-            <Markdown text={t.prerequisites} />
-          </div>
-        )}
+        {/* ② 필요 사항 — 착수 전 확인. 팝업 없이 바로 수정 (입력 즉시 저장) */}
+        <MarkdownField
+          key={`pre-${t.id}`}
+          name="필요 사항"
+          value={t.prerequisites ?? ''}
+          onChange={(v) => store.updateTask(t.id, { prerequisites: v || undefined })}
+          initialPreview={Boolean(t.prerequisites?.trim())}
+          rows={2}
+          placeholder="착수·완료 전 필요한 권한·데이터·선행 작업"
+        />
 
         {/* ③ 완료 조건 체크리스트 — 실행의 본체. 없으면 수동 진행률 */}
         {!view.isParent && (
@@ -101,13 +104,16 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
           )
         )}
 
-        {/* ④ 상세 내용 — 마크다운 본문 */}
-        {t.description?.trim() && (
-          <div className="flex flex-col gap-1">
-            <p className="m-0 text-xs font-semibold text-ink-soft">상세 내용</p>
-            <Markdown text={t.description} />
-          </div>
-        )}
+        {/* ④ 상세 내용 — 마크다운 본문. 팝업 없이 바로 수정 (입력 즉시 저장) */}
+        <MarkdownField
+          key={`desc-${t.id}`}
+          name="상세 내용"
+          value={t.description ?? ''}
+          onChange={(v) => store.updateTask(t.id, { description: v || undefined })}
+          initialPreview={Boolean(t.description?.trim())}
+          rows={3}
+          placeholder={'마크다운 지원 — # 제목, - 목록, - [ ] 체크, **굵게**'}
+        />
 
         {/* ⑤ 하위 TASK — 상위 선택 시 */}
         {view.isParent && (

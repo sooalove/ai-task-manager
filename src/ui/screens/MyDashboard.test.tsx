@@ -537,4 +537,49 @@ describe('일 뷰 실행 패널', () => {
     expect(screen.getByTestId('task-detail-panel')).toBeInTheDocument()
     expect(screen.getByText('미배정 TASK')).toBeInTheDocument() // 주 뷰 사이드는 유지
   })
+
+  it('리스트의 TASK를 시간 슬롯에 드롭하면 분량 크기의 블록이 생긴다', () => {
+    render(<MyDashboard />)
+    toDayView()
+    const id = target().id
+    const item = screen.getByRole('option', { name: /운영 배포 및 점검/ })
+    const dt = { setData: vi.fn(), getData: vi.fn(() => id), dropEffect: '' }
+    fireEvent.dragStart(item, { dataTransfer: dt })
+    const zone = screen.getByTestId('slot-09:00')
+    fireEvent.dragOver(zone, { dataTransfer: dt })
+    fireEvent.drop(zone, { dataTransfer: dt })
+    expect(target().plannedStarts).toEqual({ '2026-12-09': '09:00' })
+    const block = screen.getByTestId(`plan-block-${id}`)
+    expect(block.textContent).toContain('09:00')
+    expect(block.textContent).toContain('운영 배포 및 점검')
+    expect(block.style.height).toBe('144px') // 6h/2일 = 일 3h × 48px
+    // 배치되면 미배치 리스트에서 빠진다
+    expect(screen.queryByRole('option', { name: /운영 배포 및 점검/ })).toBeNull()
+  })
+
+  it('블록을 다른 슬롯으로 옮기고, 배치 해제하면 리스트로 돌아온다', () => {
+    useAppStore.getState().setPlannedStart(target().id, '2026-12-09', '09:00')
+    render(<MyDashboard />)
+    toDayView()
+    const id = target().id
+    const block = screen.getByTestId(`plan-block-${id}`)
+    const dt = { setData: vi.fn(), getData: vi.fn(() => id), dropEffect: '' }
+    fireEvent.dragStart(block, { dataTransfer: dt })
+    fireEvent.drop(screen.getByTestId('slot-14:30'), { dataTransfer: dt })
+    expect(target().plannedStarts).toEqual({ '2026-12-09': '14:30' })
+    fireEvent.click(screen.getByRole('button', { name: '배치 해제' }))
+    expect(target().plannedStarts).toBeUndefined()
+    expect(screen.getByRole('option', { name: /운영 배포 및 점검/ })).toBeInTheDocument()
+  })
+
+  it('필요 사항·상세 내용을 패널에서 팝업 없이 바로 수정한다', () => {
+    render(<MyDashboard />)
+    toDayView()
+    fireEvent.click(screen.getByRole('button', { name: '상세 내용 작성' }))
+    fireEvent.change(screen.getByLabelText('상세 내용'), { target: { value: '# 배포 절차' } })
+    expect(target().description).toBe('# 배포 절차')
+    fireEvent.click(screen.getByRole('button', { name: '필요 사항 작성' }))
+    fireEvent.change(screen.getByLabelText('필요 사항'), { target: { value: '- [ ] 운영 DB 권한' } })
+    expect(target().prerequisites).toBe('- [ ] 운영 DB 권한')
+  })
 })
