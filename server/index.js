@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { createApp } from './app.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const port = Number(process.env.PORT ?? 8787)
+const port = Number(process.env.PORT ?? 3100)
 const dbFile = resolve(process.env.DB_FILE ?? join(here, '..', 'data', 'app.db'))
 const staticDir = process.env.STATIC_DIR ? resolve(process.env.STATIC_DIR) : resolve(here, '..', 'dist')
 

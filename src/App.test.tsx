@@ -9,9 +9,15 @@ import { resetSessionView } from './ui/usePeriod'
 describe('App', () => {
   beforeEach(() => {
     resetSessionView()
+    // 시드 기준일로 시계 고정 — 실행 날짜가 지나며 시드 TASK가 '지연 임박'으로 바뀌지 않게 (결정적 렌더)
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
     useAppStore.setState({ data: { ...makeSeed('2026-12-09'), loggedInMemberId: undefined }, loadError: false })
   })
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
 
   it('앱 제목을 렌더링한다', () => {
     render(<App />)
@@ -43,7 +49,8 @@ describe('App', () => {
     useAppStore.setState({ data: { ...d, loggedInMemberId: park.id, currentMemberId: park.id, currentPartId: park.partId } })
     render(<App />)
     expect(screen.getByText('내 일정')).toBeInTheDocument()
-    expect(screen.getByText(/박대리/)).toBeInTheDocument()
+    // 이름은 헤더 외에 대시보드 목록(지연 임박 담당자 등)에도 나올 수 있다 — 존재만 확인
+    expect(screen.getAllByText(/박대리/).length).toBeGreaterThan(0)
     expect(screen.getByText('로그아웃')).toBeInTheDocument()
   })
 

@@ -8,7 +8,7 @@
 
 ```bash
 docker compose up -d --build     # 또는 npm run docker:up
-# → http://localhost:8787
+# → http://localhost:3100
 ```
 
 처음 접속하면 **파트 이름 · 파트장 이름 · 사번(6자리)** 을 입력하는 초기 설정 화면이 뜹니다.
@@ -30,8 +30,8 @@ npm run docker:down   # 중지
 
 ```bash
 npm install
-npm run dev:server   # API 서버 (8787) — 터미널 1
-npm run dev          # 화면 (5173, /api 요청은 8787로 프록시) — 터미널 2
+npm run dev:server   # API 서버 (3100) — 터미널 1
+npm run dev          # 화면 (5173, /api 요청은 3100으로 프록시) — 터미널 2
 
 npm test             # 전체 테스트
 npm run build        # 타입 검사 + 프로덕션 빌드
