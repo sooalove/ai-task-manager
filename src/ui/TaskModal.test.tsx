@@ -658,15 +658,33 @@ describe('상세 내용 마크다운', () => {
     render(<TaskModal state={{ mode: 'edit', taskId: crm.id }} onClose={() => {}} onSwitch={() => {}} />)
     expect(screen.getByRole('heading', { name: '배포 개요' })).toBeInTheDocument()
     expect(screen.getByText('운영').tagName).toBe('STRONG')
-    fireEvent.click(screen.getByRole('button', { name: '작성' }))
+    fireEvent.click(screen.getByRole('button', { name: '상세 내용 작성' }))
     expect(screen.getByLabelText('상세 내용')).toHaveValue('# 배포 개요\n- **운영** 반영')
   })
 
   it('새 TASK는 작성 탭이 기본이고, 미리보기 탭에서 서식을 확인한다', () => {
     render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
     fireEvent.change(screen.getByLabelText('상세 내용'), { target: { value: '**중요** 내용' } })
-    fireEvent.click(screen.getByRole('button', { name: '미리보기' }))
+    fireEvent.click(screen.getByRole('button', { name: '상세 내용 미리보기' }))
     expect(screen.getByText('중요').tagName).toBe('STRONG')
     expect(screen.getByText('내용')).toBeInTheDocument()
+  })
+
+  it('필요 사항도 마크다운 — 기존 TASK는 미리보기 기본, 작성 탭에서 원문 수정', () => {
+    const store = useAppStore.getState()
+    const crm = store.data.tasks.find((t) => t.title === 'CRM 시스템 배포')!
+    store.updateTask(crm.id, { prerequisites: '- [ ] DW 접근 권한\n\n**사전** 협의 필요' })
+    render(<TaskModal state={{ mode: 'edit', taskId: crm.id }} onClose={() => {}} onSwitch={() => {}} />)
+    expect(screen.getByText('사전').tagName).toBe('STRONG')
+    expect(screen.getByText('DW 접근 권한').closest('li')!.textContent).toContain('☐')
+    fireEvent.click(screen.getByRole('button', { name: '필요 사항 작성' }))
+    expect(screen.getByLabelText('필요 사항')).toHaveValue('- [ ] DW 접근 권한\n\n**사전** 협의 필요')
+  })
+
+  it('새 TASK의 필요 사항은 작성 탭이 기본이고 미리보기로 서식을 확인한다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText('필요 사항'), { target: { value: '> 보안팀 승인' } })
+    fireEvent.click(screen.getByRole('button', { name: '필요 사항 미리보기' }))
+    expect(screen.getByText('보안팀 승인').closest('blockquote')).not.toBeNull()
   })
 })

@@ -9,7 +9,7 @@ import { isSeriesLast, MAX_OCCURRENCES, NO_END_HORIZON_MONTHS, RECUR_UNIT_LABEL,
 import { partData, useAppStore, type ChildRowInput, type CompleteOutcome, type TaskInput } from '../store/useAppStore'
 import { Badge } from './components/Badge'
 import { Modal } from './components/Modal'
-import { Markdown } from './markdown/Markdown'
+import { MarkdownField } from './markdown/MarkdownField'
 import { fmtH, todayISO } from './format'
 
 export type TaskModalState =
@@ -45,10 +45,6 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
 
   const [title, setTitle] = useState(editing?.title ?? prefill?.title ?? '')
   const [description, setDescription] = useState(editing?.description ?? prefill?.description ?? '')
-  // 상세 내용은 마크다운 — 기존 TASK에 내용이 있으면 서식(미리보기)부터 보여준다 (노션처럼 읽기 우선)
-  const [descView, setDescView] = useState<'write' | 'preview'>(
-    editing?.description?.trim() ? 'preview' : 'write',
-  )
   const [prerequisites, setPrerequisites] = useState(editing?.prerequisites ?? prefill?.prerequisites ?? '')
   const [cycleType, setCycleType] = useState<CycleType>(
     editing?.cycleType ?? prefill?.cycleType ?? parentTask?.cycleType ?? 'SINGLE',
@@ -427,47 +423,22 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <span className="field-label">
-              상세 내용 <span className="font-normal text-ink-faint">· 마크다운 지원</span>
-            </span>
-            <div className="flex gap-0.5 rounded-full bg-sunken p-0.5 text-[11px]">
-              {([['write', '작성'], ['preview', '미리보기']] as const).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setDescView(k)}
-                  className={`rounded-full px-2 py-0.5 transition-colors ${
-                    descView === k ? 'bg-surface font-semibold shadow-card' : 'text-ink-soft hover:text-ink'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          {descView === 'write' ? (
-            <textarea
-              aria-label="상세 내용"
-              className="field font-[inherit]"
-              rows={4}
-              placeholder={'마크다운으로 적을 수 있습니다 — # 제목, - 목록, - [ ] 체크, **굵게**, `코드`, [링크](https://…)'}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          ) : (
-            <div className="min-h-16 rounded-ctl border border-line bg-surface px-3 py-2">
-              {description.trim()
-                ? <Markdown text={description} />
-                : <p className="text-sm text-ink-faint">내용이 없습니다. ‘작성’ 탭에서 입력하세요.</p>}
-            </div>
-          )}
-        </div>
-        <label className="flex flex-col gap-1.5">
-          <span className="field-label">필요 사항 (착수·완료 전 필요한 권한·데이터·선행 작업)</span>
-          <textarea className="field" rows={2} value={prerequisites} onChange={(e) => setPrerequisites(e.target.value)} />
-        </label>
+        <MarkdownField
+          name="상세 내용"
+          value={description}
+          onChange={setDescription}
+          initialPreview={Boolean(editing?.description?.trim())}
+          placeholder={'마크다운으로 적을 수 있습니다 — # 제목, - 목록, - [ ] 체크, **굵게**, `코드`, [링크](https://…)'}
+        />
+        <MarkdownField
+          name="필요 사항"
+          hint="(착수·완료 전 필요한 권한·데이터·선행 작업)"
+          value={prerequisites}
+          onChange={setPrerequisites}
+          initialPreview={Boolean(editing?.prerequisites?.trim())}
+          rows={2}
+          placeholder={'예: - [ ] DW 접근 권한 신청'}
+        />
         <div className="grid grid-cols-2 gap-3">
           {!parentTaskId && (
             <label className="flex flex-col gap-1.5">
