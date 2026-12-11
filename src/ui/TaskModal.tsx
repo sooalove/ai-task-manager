@@ -424,13 +424,6 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
           />
         </label>
         <MarkdownField
-          name="상세 내용"
-          value={description}
-          onChange={setDescription}
-          initialPreview={Boolean(editing?.description?.trim())}
-          placeholder={'마크다운으로 적을 수 있습니다 — # 제목, - 목록, - [ ] 체크, **굵게**, `코드`, [링크](https://…)'}
-        />
-        <MarkdownField
           name="필요 사항"
           hint="(착수·완료 전 필요한 권한·데이터·선행 작업)"
           value={prerequisites}
@@ -438,6 +431,13 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
           initialPreview={Boolean(editing?.prerequisites?.trim())}
           rows={2}
           placeholder={'예: - [ ] DW 접근 권한 신청'}
+        />
+        <MarkdownField
+          name="상세 내용"
+          value={description}
+          onChange={setDescription}
+          initialPreview={Boolean(editing?.description?.trim())}
+          placeholder={'마크다운으로 적을 수 있습니다 — # 제목, - 목록, - [ ] 체크, **굵게**, `코드`, [링크](https://…)'}
         />
         <div className="grid grid-cols-2 gap-3">
           {!parentTaskId && (

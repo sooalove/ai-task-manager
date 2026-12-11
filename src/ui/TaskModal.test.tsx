@@ -689,3 +689,18 @@ describe('상세 내용 마크다운', () => {
   })
 })
 
+
+describe('TASK 수정 팝업 필드 순서', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => cleanup())
+
+  it('필요 사항이 상세 내용보다 먼저 온다 (착수 전 확인이 먼저)', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    const pre = screen.getByLabelText('필요 사항')
+    const desc = screen.getByLabelText('상세 내용')
+    // DOCUMENT_POSITION_FOLLOWING(4): desc가 pre 뒤에 있다
+    expect(pre.compareDocumentPosition(desc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
