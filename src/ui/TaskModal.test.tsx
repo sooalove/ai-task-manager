@@ -644,3 +644,29 @@ describe('CompleteDialog 템플릿 저장 안내', () => {
     expect(screen.queryByText('업무 프로세스 템플릿에 저장')).toBeNull()
   })
 })
+
+describe('상세 내용 마크다운', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => cleanup())
+
+  it('기존 TASK를 열면 상세 내용이 서식(미리보기)으로 보이고, 작성 탭에서 원문을 수정한다', () => {
+    const store = useAppStore.getState()
+    const crm = store.data.tasks.find((t) => t.title === 'CRM 시스템 배포')!
+    store.updateTask(crm.id, { description: '# 배포 개요\n- **운영** 반영' })
+    render(<TaskModal state={{ mode: 'edit', taskId: crm.id }} onClose={() => {}} onSwitch={() => {}} />)
+    expect(screen.getByRole('heading', { name: '배포 개요' })).toBeInTheDocument()
+    expect(screen.getByText('운영').tagName).toBe('STRONG')
+    fireEvent.click(screen.getByRole('button', { name: '작성' }))
+    expect(screen.getByLabelText('상세 내용')).toHaveValue('# 배포 개요\n- **운영** 반영')
+  })
+
+  it('새 TASK는 작성 탭이 기본이고, 미리보기 탭에서 서식을 확인한다', () => {
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    fireEvent.change(screen.getByLabelText('상세 내용'), { target: { value: '**중요** 내용' } })
+    fireEvent.click(screen.getByRole('button', { name: '미리보기' }))
+    expect(screen.getByText('중요').tagName).toBe('STRONG')
+    expect(screen.getByText('내용')).toBeInTheDocument()
+  })
+})
