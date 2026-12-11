@@ -138,6 +138,8 @@ export interface FeedbackReply {
   authorName: string // 당시 이름 스냅샷 (구성원이 지워져도 남도록)
   body: string
   createdAt: string
+  /** 작성 후 고쳐졌으면 그 시각 — '(수정됨)' 표시용 */
+  editedAt?: string
 }
 
 export interface FeedbackPost {
@@ -152,6 +154,8 @@ export interface FeedbackPost {
   replies: FeedbackReply[]
   createdAt: string
   updatedAt: string
+  /** 본문·제목이 고쳐졌으면 그 시각 — '(수정됨)' 표시용 */
+  editedAt?: string
 }
 
 export type CapacityLabel = '연차' | '반차' | '기타'

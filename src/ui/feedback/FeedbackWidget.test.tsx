@@ -96,13 +96,57 @@ describe('개선 요청 게시판 위젯', () => {
     expect(screen.getByText('적용된 글')).toBeInTheDocument()
   })
 
-  it('플로팅 버튼에 요청 상태 글 수가 배지로 보인다', () => {
+  it('플로팅 버튼 배지는 마지막 열람 이후의 새 소식 수이고, 열람하면 꺼진다', () => {
+    window.localStorage.clear()
+    seedAs('박대리', (me) => [
+      post({ id: 'f1', partId: me.partId, createdAt: '2026-12-08T01:00:00.000Z' }),
+      post({ id: 'f2', partId: me.partId, status: 'APPLIED', createdAt: '2026-12-08T02:00:00.000Z' }),
+    ])
+    render(<FeedbackWidget />)
+    const fab = () => screen.getByRole('button', { name: /개선 요청/ })
+    expect(fab().textContent).toContain('2') // 아직 안 본 새 글 2건 (상태 무관)
+    fireEvent.click(fab()) // 열람
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }))
+    expect(fab().textContent).not.toContain('2') // 열람했으니 꺼진다
+  })
+
+  it('리스트의 요청 필터 칩에 미처리 건수가 보인다', () => {
     seedAs('박대리', (me) => [
       post({ id: 'f1', partId: me.partId }),
       post({ id: 'f2', partId: me.partId }),
       post({ id: 'f3', partId: me.partId, status: 'APPLIED' }),
     ])
     render(<FeedbackWidget />)
-    expect(screen.getByRole('button', { name: /개선 요청/ }).textContent).toContain('2')
+    openBoard()
+    expect(screen.getByRole('button', { name: '필터: 요청' }).textContent).toContain('(2)')
+  })
+
+  it('작성자는 상세에서 글을 바로 수정하고 (수정됨)이 남는다', () => {
+    seedAs('박대리', (me) => [post({ id: 'f1', partId: me.partId, authorId: me.id })])
+    render(<FeedbackWidget />)
+    openBoard()
+    fireEvent.click(screen.getByText('저장 오류'))
+    fireEvent.click(screen.getByRole('button', { name: '글 수정' }))
+    fireEvent.change(screen.getByLabelText('글 제목 수정'), { target: { value: '고친 제목' } })
+    fireEvent.change(screen.getByLabelText('글 내용 수정'), { target: { value: '고친 내용' } })
+    fireEvent.click(screen.getByRole('button', { name: '수정 저장' }))
+    const f = useAppStore.getState().data.feedback[0]
+    expect(f.title).toBe('고친 제목')
+    expect(f.editedAt).toBeDefined()
+    expect(screen.getAllByText(/수정됨/).length).toBeGreaterThan(0)
+  })
+
+  it('답글도 작성자가 바로 수정할 수 있다', () => {
+    seedAs('박대리', (me) => [post({
+      id: 'f1', partId: me.partId, authorId: me.id,
+      replies: [{ id: 'r1', authorId: me.id, authorName: '박대리', body: '원답글', createdAt: '2026-12-08T00:00:00.000Z' }],
+    })])
+    render(<FeedbackWidget />)
+    openBoard()
+    fireEvent.click(screen.getByText('저장 오류'))
+    fireEvent.click(screen.getByRole('button', { name: '답글 수정' }))
+    fireEvent.change(screen.getByLabelText('답글 내용 수정'), { target: { value: '고친 답글' } })
+    fireEvent.click(screen.getByRole('button', { name: '답글 수정 저장' }))
+    expect(useAppStore.getState().data.feedback[0].replies[0].body).toBe('고친 답글')
   })
 })

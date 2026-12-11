@@ -117,7 +117,8 @@ export default function App({ serverMode = false }: { serverMode?: boolean } = {
           </div>
         </div>
       </header>
-      <main className="w-full px-4 py-5 lg:px-6">
+      {/* pb-24: 우하단 플로팅 버튼이 본문 하단 버튼을 가리지 않게 */}
+      <main className="w-full px-4 pt-5 pb-24 lg:px-6">
         {screen === 'my' && <MyDashboard />}
         {screen === 'part' && <PartOverview />}
         {screen === 'templates' && <TemplatesScreen />}

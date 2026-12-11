@@ -826,3 +826,53 @@ describe('시간대 배치(plannedStarts)', () => {
     expect(store.getState().setPlannedStart('없는id', '2026-12-09', '09:00')).toMatchObject({ ok: false })
   })
 })
+
+describe('게시판 글·답글 수정 (2차 진단 M17)', () => {
+  type Store = ReturnType<typeof freshStore>['store']
+  async function login2(store: Store, name: string) {
+    const m = store.getState().data.members.find((x) => x.name === name)!
+    const r = await store.getState().login(m.id)
+    if (!r.ok) throw new Error(r.error)
+    return m
+  }
+
+  it('updateFeedback: 작성자 본인이 내용을 고치면 editedAt이 남는다', async () => {
+    const { store } = freshStore()
+    await login2(store, '박대리')
+    const r = store.getState().createFeedback({ category: 'BUG', title: '원제목', body: '원본문' })
+    if (!r.ok) throw new Error()
+    const u = store.getState().updateFeedback(r.id, { title: '고친 제목', body: '고친 본문' })
+    expect(u).toMatchObject({ ok: true })
+    const post = store.getState().data.feedback[0]
+    expect(post.title).toBe('고친 제목')
+    expect(post.body).toBe('고친 본문')
+    expect(post.editedAt).toBeDefined()
+  })
+
+  it('updateFeedback: 작성자도 파트장도 아니면 거부한다', async () => {
+    const { store } = freshStore()
+    await login2(store, '박대리')
+    const r = store.getState().createFeedback({ category: 'BUG', title: 't', body: 'b' })
+    if (!r.ok) throw new Error()
+    await login2(store, '최사원')
+    expect(store.getState().updateFeedback(r.id, { title: '남의 글' })).toMatchObject({ ok: false })
+    await login2(store, '김파트장')
+    expect(store.getState().updateFeedback(r.id, { title: '파트장 수정' })).toMatchObject({ ok: true })
+  })
+
+  it('updateFeedbackReply: 작성자 또는 파트장만 답글을 고친다', async () => {
+    const { store } = freshStore()
+    await login2(store, '박대리')
+    const r = store.getState().createFeedback({ category: 'BUG', title: 't', body: 'b' })
+    if (!r.ok) throw new Error()
+    store.getState().addFeedbackReply(r.id, '원답글')
+    const replyId = store.getState().data.feedback[0].replies[0].id
+    await login2(store, '최사원')
+    expect(store.getState().updateFeedbackReply(r.id, replyId, '변조')).toMatchObject({ ok: false })
+    await login2(store, '박대리')
+    expect(store.getState().updateFeedbackReply(r.id, replyId, '고친 답글')).toMatchObject({ ok: true })
+    const reply = store.getState().data.feedback[0].replies[0]
+    expect(reply.body).toBe('고친 답글')
+    expect(reply.editedAt).toBeDefined()
+  })
+})

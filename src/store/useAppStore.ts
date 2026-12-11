@@ -172,7 +172,11 @@ export interface AppStore {
   deleteTemplate(id: ID): void
   /** 개선 요청 게시판 — 작성·답글은 누구나, 상태 변경은 파트장만 */
   createFeedback(input: { category: FeedbackCategory; title: string; body: string }): CreateResult
+  /** 글 수정 — 작성자 본인 또는 파트장. editedAt에 '(수정됨)' 시각이 남는다 */
+  updateFeedback(postId: ID, patch: { category?: FeedbackCategory; title?: string; body?: string }): ActionResult
   addFeedbackReply(postId: ID, body: string): ActionResult
+  /** 답글 수정 — 작성자 본인 또는 파트장 */
+  updateFeedbackReply(postId: ID, replyId: ID, body: string): ActionResult
   setFeedbackStatus(postId: ID, status: FeedbackStatus): ActionResult
   deleteFeedback(postId: ID): ActionResult
   deleteFeedbackReply(postId: ID, replyId: ID): ActionResult
@@ -970,6 +974,27 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
         return { ok: true, id }
       },
 
+      updateFeedback(postId, patch) {
+        const d = get().data
+        const me = d.members.find((m) => m.id === d.loggedInMemberId)
+        const post = d.feedback.find((f) => f.id === postId)
+        if (!post) return { ok: false, error: '글을 찾을 수 없습니다.' }
+        const isAuthor = Boolean(me && post.authorId === me.id)
+        const isLeader = me?.role === 'LEADER' && me.partId === post.partId
+        if (!isAuthor && !isLeader) return { ok: false, error: '작성자 또는 파트장만 수정할 수 있습니다.' }
+        const title = (patch.title ?? post.title).trim()
+        const body = (patch.body ?? post.body).trim()
+        if (!title) return { ok: false, error: '제목을 입력하세요.' }
+        if (!body) return { ok: false, error: '내용을 입력하세요.' }
+        commit({
+          ...d,
+          feedback: d.feedback.map((f) => (f.id === postId
+            ? { ...f, category: patch.category ?? f.category, title, body, editedAt: nowISO(), updatedAt: nowISO() }
+            : f)),
+        })
+        return { ok: true }
+      },
+
       addFeedbackReply(postId, body) {
         const d = get().data
         const me = d.members.find((m) => m.id === d.loggedInMemberId)
@@ -983,6 +1008,31 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
           ...d,
           feedback: d.feedback.map((f) =>
             (f.id === postId ? { ...f, replies: [...f.replies, reply], updatedAt: nowISO() } : f)),
+        })
+        return { ok: true }
+      },
+
+      updateFeedbackReply(postId, replyId, body) {
+        const d = get().data
+        const me = d.members.find((m) => m.id === d.loggedInMemberId)
+        const post = d.feedback.find((f) => f.id === postId)
+        const reply = post?.replies.find((r) => r.id === replyId)
+        if (!post || !reply) return { ok: false, error: '답글을 찾을 수 없습니다.' }
+        const isAuthor = Boolean(me && reply.authorId === me.id)
+        const isLeader = me?.role === 'LEADER' && me.partId === post.partId
+        if (!isAuthor && !isLeader) return { ok: false, error: '작성자 또는 파트장만 수정할 수 있습니다.' }
+        if (!body.trim()) return { ok: false, error: '답글 내용을 입력하세요.' }
+        commit({
+          ...d,
+          feedback: d.feedback.map((f) => (f.id === postId
+            ? {
+              ...f,
+              replies: f.replies.map((r) => (r.id === replyId
+                ? { ...r, body: body.trim(), editedAt: nowISO() }
+                : r)),
+              updatedAt: nowISO(),
+            }
+            : f)),
         })
         return { ok: true }
       },
