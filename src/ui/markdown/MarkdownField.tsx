@@ -5,7 +5,7 @@ import { Markdown } from './Markdown'
  * 마크다운 입력 칸 — 작성/미리보기 토글 (노션처럼 읽기 우선이면 initialPreview).
  * 한 화면에 여러 개 놓여도 구분되도록 토글 버튼의 접근성 이름은 `${name} 작성` 형태.
  */
-export function MarkdownField({ name, hint, value, onChange, initialPreview = false, rows = 4, placeholder }: {
+export function MarkdownField({ name, hint, value, onChange, initialPreview = false, rows = 12, placeholder }: {
   name: string
   hint?: string
   value: string

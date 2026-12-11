@@ -69,7 +69,6 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
           value={t.prerequisites ?? ''}
           onChange={(v) => store.updateTask(t.id, { prerequisites: v || undefined })}
           initialPreview={Boolean(t.prerequisites?.trim())}
-          rows={2}
           placeholder="착수·완료 전 필요한 권한·데이터·선행 작업"
         />
 
@@ -111,7 +110,6 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
           value={t.description ?? ''}
           onChange={(v) => store.updateTask(t.id, { description: v || undefined })}
           initialPreview={Boolean(t.description?.trim())}
-          rows={3}
           placeholder={'마크다운 지원 — # 제목, - 목록, - [ ] 체크, **굵게**'}
         />
 

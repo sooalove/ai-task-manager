@@ -429,7 +429,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
           value={prerequisites}
           onChange={setPrerequisites}
           initialPreview={Boolean(editing?.prerequisites?.trim())}
-          rows={2}
+          rows={8}
           placeholder={'예: - [ ] DW 접근 권한 신청'}
         />
         <MarkdownField
@@ -437,6 +437,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
           value={description}
           onChange={setDescription}
           initialPreview={Boolean(editing?.description?.trim())}
+          rows={10}
           placeholder={'마크다운으로 적을 수 있습니다 — # 제목, - 목록, - [ ] 체크, **굵게**, `코드`, [링크](https://…)'}
         />
         <div className="grid grid-cols-2 gap-3">
