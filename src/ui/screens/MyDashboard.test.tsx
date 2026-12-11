@@ -429,3 +429,115 @@ describe('빈 상태 CTA와 일괄 저장 안내 (M5·H4)', () => {
     expect(screen.getByText(/하위 1건은 최사원 담당/)).toBeInTheDocument()
   })
 })
+
+describe('날짜별 수행시간 합계 헤더', () => {
+  beforeEach(() => {
+    resetSessionView()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('주간 뷰 날짜 아래에 내 TASK(실행 단위)의 일자별 수행시간 합계가 보인다', () => {
+    const store = useAppStore.getState()
+    const me = store.data.currentMemberId!
+    // 합계는 실행 단위(하위 leaf) 기준 — 상위(묶음) TASK의 기록은 집계하지 않는다
+    const mine = store.data.tasks.find(
+      (t) => t.parentTaskId && t.assigneeId === me && t.status !== 'DONE')!
+    expect(store.setWorkHours(mine.id, '2026-12-07', 2)).toMatchObject({ ok: true })
+    expect(store.setWorkHours(mine.id, '2026-12-08', 1.5)).toMatchObject({ ok: true })
+    render(<MyDashboard />)
+    expect(screen.getByText('2h')).toBeInTheDocument()
+    expect(screen.getByText('1.5h')).toBeInTheDocument()
+  })
+})
+
+describe('상위/하위 바 구분 (묶음 레일)', () => {
+  beforeEach(() => {
+    resetSessionView()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('주간 뷰에서 상위는 밀도 레일로, 하위는 상태 바로 그려진다', () => {
+    render(<MyDashboard />)
+    const d = useAppStore.getState().data
+    const deploy = d.tasks.find((t) => t.title === 'CRM 시스템 배포')!
+    const child = d.tasks.find((t) => t.parentTaskId === deploy.id && t.status !== 'DONE')!
+    expect(screen.getByTestId(`parent-rail-${deploy.id}`)).toBeInTheDocument()
+    expect(screen.getByTestId(`bar-drag-${child.id}`)).toBeInTheDocument()
+  })
+})
+
+describe('일 뷰 실행 패널', () => {
+  beforeEach(() => {
+    resetSessionView()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  const toDayView = () => fireEvent.click(screen.getByRole('button', { name: '일' }))
+  const target = () =>
+    useAppStore.getState().data.tasks.find((x) => x.title === '운영 배포 및 점검')!
+
+  it('일 뷰는 리스트+실행 패널 2분할이고 첫 TASK가 자동 선택된다', () => {
+    render(<MyDashboard />)
+    toDayView()
+    expect(screen.getByTestId('task-detail-panel')).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /운영 배포 및 점검/ }))
+      .toHaveAttribute('aria-selected', 'true')
+    // 계획용 사이드(미배정·지연 임박)는 일 뷰에서 숨긴다 — 실행에 집중
+    expect(screen.queryByText('미배정 TASK')).toBeNull()
+    // 패널에 상세 정보(기간·예상 공수)가 보인다
+    expect(screen.getByTestId('task-detail-panel').textContent).toContain('6.0h')
+  })
+
+  it('패널 칩으로 오늘 수행시간을 가산 기록하면 TODO가 진행 중이 된다', () => {
+    render(<MyDashboard />)
+    toDayView()
+    fireEvent.click(screen.getByRole('button', { name: '+1' }))
+    expect(target().workLog).toEqual({ '2026-12-09': 1 })
+    expect(target().status).toBe('IN_PROGRESS')
+    fireEvent.click(screen.getByRole('button', { name: '+0.5' }))
+    expect(target().workLog).toEqual({ '2026-12-09': 1.5 }) // 칩은 가산
+  })
+
+  it('패널에서 체크리스트를 토글하면 저장된다', () => {
+    render(<MyDashboard />)
+    toDayView()
+    fireEvent.click(screen.getByRole('checkbox', { name: '운영 반영' }))
+    expect(target().checklist.find((c) => c.text === '운영 반영')!.done).toBe(true)
+  })
+
+  it('여러 날에 걸친 TASK는 일자별 기록 칸이 보이고 날짜별로 입력된다', () => {
+    render(<MyDashboard />)
+    toDayView()
+    const grid = screen.getByTestId('worklog-grid')
+    const cells = within(grid).getAllByRole('spinbutton')
+    expect(cells).toHaveLength(2) // 12-09, 12-10 (영업일)
+    fireEvent.change(within(grid).getByLabelText('2026-12-10 수행시간'), { target: { value: '2' } })
+    expect(target().workLog).toEqual({ '2026-12-10': 2 })
+  })
+
+  it('주간 뷰에서 제목을 클릭하면 사이드에 실행 패널이 열린다', () => {
+    render(<MyDashboard />)
+    expect(screen.queryByTestId('task-detail-panel')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /운영 배포 및 점검/ }))
+    expect(screen.getByTestId('task-detail-panel')).toBeInTheDocument()
+    expect(screen.getByText('미배정 TASK')).toBeInTheDocument() // 주 뷰 사이드는 유지
+  })
+})

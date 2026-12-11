@@ -721,9 +721,13 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
           const workLog = { ...x.workLog }
           if (hours === 0) delete workLog[date]
           else workLog[date] = hours
+          const has = Object.keys(workLog).length > 0
+          // actualHours는 기록 합계의 파생 캐시 — 공수편차 배지·템플릿 공수 학습·상위 롤업이 읽는다
+          const total = Math.round(Object.values(workLog).reduce((s, h) => s + h, 0) * 100) / 100
           return {
             ...x,
-            workLog: Object.keys(workLog).length > 0 ? workLog : undefined,
+            workLog: has ? workLog : undefined,
+            actualHours: has ? total : undefined,
             // 실적을 적었다는 것은 착수했다는 뜻 (체크리스트 체크와 같은 규칙)
             status: x.status === 'TODO' && hours > 0 ? 'IN_PROGRESS' : x.status,
           }

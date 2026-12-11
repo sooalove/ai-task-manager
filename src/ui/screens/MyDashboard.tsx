@@ -2,19 +2,21 @@ import { Fragment, useState, type DragEvent } from 'react'
 import { addDays, differenceInCalendarDays } from 'date-fns'
 import type { ID } from '../../types'
 import { toDate, toISO } from '../../domain/dates'
-import { effortOutlook } from '../../domain/effort'
+import { effortOutlook, workLogTotals } from '../../domain/effort'
 import { buildTaskViews, flattenViews, type TaskView } from '../../domain/progress'
 import { fieldOptionLabel, headerFields } from '../../domain/customFields'
 import { isSeriesLast } from '../../domain/recurrence'
 import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { barSpan } from '../ganttUtils'
+import { ParentRail } from '../components/ParentRail'
 import { PeriodBar } from '../components/PeriodBar'
 import { ProgressBar } from '../components/ProgressBar'
 import { TaskBar } from '../components/TaskBar'
+import { TaskDetailPanel } from '../components/TaskDetailPanel'
 import { TimelineHeader, TimelineScroller, TodayOverlay, barColStyle, timelineVars } from '../components/TimelineGrid'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
-import { fmtH, STATUS_LABEL, todayISO } from '../format'
+import { fmtH, todayISO } from '../format'
 import { usePeriod } from '../usePeriod'
 
 // 제목 열 폭: 화면 폭에 따라 자동 조절 (좁을 때 좁게, 넓을 때 넉넉히)
@@ -46,7 +48,7 @@ export function MyDashboard() {
   const today = todayISO()
   const [modal, setModal] = useState<TaskModalState | null>(null)
   const [completing, setCompleting] = useState<ID | null>(null)
-  const [expanded, setExpanded] = useState<ID | null>(null)
+  const [selectedId, setSelectedId] = useState<ID | null>(null)
   const [savedId, setSavedId] = useState<ID | null>(null)
   const [hideDone, setHideDone] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -61,6 +63,8 @@ export function MyDashboard() {
 
   const views = buildTaskViews(tasks)
   const mine = flattenViews(views).filter((v) => !v.isParent && v.task.assigneeId === me)
+  // 날짜 헤더에 보여줄 내 일자별 수행시간 합계
+  const dayTotals = workLogTotals(mine.map((v) => v.task), pd.days)
   const buckets = {
     todo: mine.filter((v) => v.status === 'TODO'),
     doing: mine.filter((v) => v.status === 'IN_PROGRESS'),
@@ -101,6 +105,39 @@ export function MyDashboard() {
   const prevPending = mine
     .filter((v) => v.status !== 'DONE' && v.endDate < firstDay)
     .sort((a, b) => b.startDate.localeCompare(a.startDate))
+
+  // ── 실행 패널 선택 — 일 뷰는 항상 하나가 선택된 상태를 유지한다
+  const visibleLeaves = groups.flatMap((g) => g.visible)
+  // 실행 우선순위: 오늘 아직 안 만진 진행 중 → 진행 중 → 지연 임박 → 예정 → 완료
+  const rank = (v: TaskView) => {
+    const todayH = v.task.workLog?.[today] ?? 0
+    return v.status === 'DONE' ? 4
+      : v.status === 'IN_PROGRESS' && todayH === 0 ? 0
+      : v.status === 'IN_PROGRESS' ? 1
+      : isAtRisk(v, today, settings) ? 2
+      : 3
+  }
+  const sortedLeaves = [...visibleLeaves].sort((a, b) =>
+    rank(a) - rank(b) || a.endDate.localeCompare(b.endDate) ||
+    b.estimatedHours - a.estimatedHours || a.task.title.localeCompare(b.task.title))
+  const selectable = new Set([
+    ...visibleLeaves.map((v) => v.task.id),
+    ...groups.filter((g) => g.v.isParent).map((g) => g.v.task.id),
+  ])
+  const effectiveId = selectedId && selectable.has(selectedId)
+    ? selectedId
+    : pd.scale === 'day' ? (sortedLeaves[0]?.task.id ?? null) : null
+  const selectedView = effectiveId
+    ? flattenViews(views).find((v) => v.task.id === effectiveId) ?? null
+    : null
+  const panel = selectedView && (
+    <TaskDetailPanel
+      view={selectedView} todayISO={today} settings={settings}
+      onEdit={() => setModal({ mode: 'edit', taskId: selectedView.task.id })}
+      onComplete={() => setCompleting(selectedView.task.id)}
+      onSelect={setSelectedId}
+    />
+  )
 
   // 등록·조절 시 참고용: 파트 전체의 미배정 / 지연 위험 TASK
   const allLeaves = flattenViews(views).filter((v) => !v.isParent)
@@ -150,7 +187,7 @@ export function MyDashboard() {
             className={`min-w-0 flex-1 truncate text-left text-xs font-medium underline-offset-2 hover:underline ${
               v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : 'text-ink'
             }`}
-            onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
+            onClick={() => setSelectedId(v.task.id)}
           >
             {headLabels(v).map((l) => (
               <span key={l} className="mr-1 rounded bg-accent-soft px-1 py-0.5 text-[10px] font-semibold text-accent">{l}</span>
@@ -172,63 +209,77 @@ export function MyDashboard() {
           >
             <TaskBar
               fill view={v} days={pd.days} todayISO={today} settings={settings}
-              onClick={() => setExpanded(expanded === v.task.id ? null : v.task.id)}
+              onClick={() => setSelectedId(v.task.id)}
             />
           </div>
         )}
       </div>
-      {expanded === v.task.id && (
-        <div className="animate-fade-in sticky left-0 mb-2 flex max-w-2xl flex-col gap-2.5 rounded-ctl border border-line bg-sunken p-3 text-sm">
-          <div className="flex items-center gap-2.5">
-            <span className="text-xs text-ink-soft">{v.startDate} ~ {v.endDate} · {STATUS_LABEL[v.status]}</span>
-            <div className="w-32"><ProgressBar value={v.progress} /></div>
-            <span className="text-xs font-semibold">{v.progress}%</span>
-            <div className="ml-auto flex gap-1.5">
-              <button className="btn btn-ghost px-2 py-0.5 text-xs"
-                onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>편집</button>
-              {v.status !== 'DONE' && (
-                <button className="btn btn-success px-2 py-0.5 text-xs"
-                  onClick={() => setCompleting(v.task.id)}>완료</button>
-              )}
-              {v.status === 'DONE' && (
-                <button className="btn btn-ghost px-2 py-0.5 text-xs"
-                  onClick={() => store.setStatus(v.task.id, 'IN_PROGRESS')}>완료 취소</button>
-              )}
-            </div>
-          </div>
-          {v.task.checklist.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              {v.task.checklist.map((c) => (
-                <label key={c.id} className="flex cursor-pointer items-center gap-2">
-                  <input type="checkbox" checked={c.done}
-                    onChange={() => store.toggleChecklistItem(v.task.id, c.id)} />
-                  <span className={c.done ? 'text-ink-faint line-through' : ''}>{c.text}</span>
-                </label>
-              ))}
-            </div>
-          ) : (
-            v.status !== 'DONE' && (
-              <label className="flex items-center gap-2 text-xs text-ink-soft">
-                진행률 직접 입력
-                <input type="number" min={0} max={100} className="field w-20 px-2 py-0.5"
-                  value={v.progress}
-                  onChange={(e) => store.setProgress(v.task.id, Number(e.target.value))} />
-                %
-                {v.status === 'TODO' && (
-                  <button className="btn btn-ghost px-2 py-0.5 text-xs"
-                    onClick={() => store.setStatus(v.task.id, 'IN_PROGRESS')}>시작</button>
-                )}
-              </label>
-            )
-          )}
-        </div>
-      )}
     </Fragment>
     )
   }
 
+  // 일 뷰 리스트 행 — 상태는 왼쪽 3px 엣지로, 오른쪽은 오늘 기록 시간
+  const EDGE = { done: 'bg-ink/25', risk: 'bg-risk', doing: 'bg-doing', todo: 'bg-todo' } as const
+  const listRow = (v: TaskView) => {
+    const state = v.status === 'DONE' ? 'done'
+      : isAtRisk(v, today, settings) ? 'risk'
+      : v.status === 'IN_PROGRESS' ? 'doing' : 'todo'
+    const todayH = v.task.workLog?.[today] ?? 0
+    const sel = effectiveId === v.task.id
+    const checks = v.task.checklist
+    return (
+      <button
+        key={v.task.id} role="option" aria-selected={sel}
+        onClick={() => setSelectedId(v.task.id)}
+        className={`relative flex w-full flex-col gap-1 rounded-ctl border py-2 pr-2 pl-3.5 text-left transition-colors ${
+          sel ? 'border-line bg-sunken shadow-card' : 'border-transparent hover:bg-sunken/70'
+        }`}
+      >
+        <span aria-hidden className={`absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full ${EDGE[state]}`} />
+        <span className="flex w-full min-w-0 items-center gap-1.5">
+          <span className={`min-w-0 flex-1 truncate text-[13px] font-medium ${
+            v.status === 'DONE' ? 'text-ink-faint line-through decoration-ink-faint/60' : ''
+          }`}>{v.task.title}</span>
+          <span className="shrink-0 text-xs font-semibold">
+            {todayH > 0 ? fmtH(todayH) : <span className="font-normal text-ink-faint/60">·</span>}
+          </span>
+        </span>
+        <span className="flex w-full items-center gap-1.5">
+          <span className="min-w-0 flex-1"><ProgressBar value={v.progress} /></span>
+          {checks.length > 0 && (
+            <span className="shrink-0 text-[10px] text-ink-faint">
+              {checks.filter((c) => c.done).length}/{checks.length}
+            </span>
+          )}
+        </span>
+      </button>
+    )
+  }
+
+  // 빈 상태 — 일 뷰(리스트)와 주/월 뷰(타임라인)가 같은 안내를 공유한다
+  const emptyState = (
+    <div className="flex flex-col items-center gap-2.5 py-8 text-center">
+      <p className="m-0 text-sm text-ink-faint">이 기간에 배정된 TASK가 없습니다.</p>
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        {prevPending.length > 0 && (
+          <button className="btn btn-ghost text-xs"
+            onClick={() => pd.goTo(prevPending[0].startDate)}>
+            ← 이전 기간 미완료 {prevPending.length}건 보기
+          </button>
+        )}
+        {!pd.showsToday && (
+          <button className="btn btn-ghost text-xs" onClick={pd.today}>오늘로 이동</button>
+        )}
+        <button className="btn btn-primary text-xs"
+          onClick={() => setModal({ mode: 'create', prefill: { startDate: firstDay, endDate: firstDay } })}>
+          + 이 기간에 TASK 등록
+        </button>
+      </div>
+    </div>
+  )
+
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+    <div className={`grid items-start gap-4 ${pd.scale === 'day' ? '' : 'xl:grid-cols-[minmax(0,1fr)_360px]'}`}>
     <div className="flex min-w-0 flex-col gap-4">
       {savedHidden && savedView && (
         <div className="animate-pop-in flex flex-wrap items-center gap-2 rounded-ctl border border-notice-line bg-notice-bg px-3.5 py-2.5 text-sm text-notice-text">
@@ -252,11 +303,20 @@ export function MyDashboard() {
             onClick={() => setSavedId(null)}>✕</button>
         </div>
       )}
-      <div className="grid grid-cols-3 gap-3">
-        <SummaryCard label="예정" items={buckets.todo} dot="bg-todo" note="내 TASK" />
-        <SummaryCard label="진행 중" items={buckets.doing} dot="bg-doing" note="내 TASK" />
-        <SummaryCard label="지연 임박" items={buckets.atRisk} dot="bg-risk" note="내 TASK" />
-      </div>
+      {pd.scale === 'day' ? (
+        // 일 뷰는 실행 화면 — 기간 집계 카드 대신 오늘 한 줄 요약
+        <div className="ui-card flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-sm">
+          <span className="font-semibold">{pd.showsToday ? '오늘 ' : ''}{pd.label}</span>
+          <span className="text-ink-soft">할 일 <b className="text-ink">{sortedLeaves.filter((v) => v.status !== 'DONE').length}</b>건</span>
+          <span className="text-ink-soft">기록 <b className="text-ink">{fmtH(dayTotals[pd.days[0]] ?? 0)}</b></span>
+        </div>
+      ) : (
+        <div className="grid grid-cols-3 gap-3">
+          <SummaryCard label="예정" items={buckets.todo} dot="bg-todo" note="내 TASK" />
+          <SummaryCard label="진행 중" items={buckets.doing} dot="bg-doing" note="내 TASK" />
+          <SummaryCard label="지연 임박" items={buckets.atRisk} dot="bg-risk" note="내 TASK" />
+        </div>
+      )}
       <div className="ui-card p-4">
         <div className="flex items-center justify-between gap-2 pb-3">
           <div className="flex flex-wrap items-center gap-4">
@@ -274,6 +334,33 @@ export function MyDashboard() {
             onClick={() => setModal({ mode: 'create' })}
           >+ 새 TASK 등록</button>
         </div>
+        {pd.scale === 'day' ? (
+          // 일 뷰 — 좌 리스트(무엇을) + 우 실행 패널(보고·기록). 간트는 하루짜리 열에선 정보가 없다
+          <div className="grid items-start gap-4 lg:grid-cols-[clamp(260px,30vw,340px)_minmax(0,1fr)]">
+            <div role="listbox" aria-label="오늘의 TASK" className="flex min-w-0 flex-col gap-1.5">
+              {groups.length === 0 && emptyState}
+              {groups.map((g) =>
+                g.v.isParent ? (
+                  <Fragment key={g.v.task.id}>
+                    <div className="mt-2 flex min-w-0 items-center gap-1.5 px-1 first:mt-0">
+                      <span className="min-w-0 truncate text-xs font-bold">{g.v.task.title}</span>
+                      <span className="shrink-0 text-[10px] text-ink-faint">({g.visible.length})</span>
+                    </div>
+                    {g.visible.map((l) => listRow(l))}
+                  </Fragment>
+                ) : (
+                  listRow(g.visible[0])
+                ))}
+            </div>
+            <div className="min-w-0">
+              {panel ?? (groups.length > 0 && (
+                <p className="py-16 text-center text-sm text-ink-faint">
+                  왼쪽에서 TASK를 고르면 상세와 기록 칸이 열립니다.
+                </p>
+              ))}
+            </div>
+          </div>
+        ) : (
         <TimelineScroller className="overflow-x-auto" scrollToToday={pd.scale === 'month' && pd.showsToday}>
           <div className="relative" style={timelineVars(pd.days, pd.scale, LABEL_W)}>
             <TodayOverlay days={pd.days} scale={pd.scale} today={today} />
@@ -294,27 +381,8 @@ export function MyDashboard() {
                 ))}
               </div>
             )}
-            <TimelineHeader days={pd.days} scale={pd.scale} today={today} label="TASK" />
-            {groups.length === 0 && (
-              <div className="flex flex-col items-center gap-2.5 py-8 text-center">
-                <p className="m-0 text-sm text-ink-faint">이 기간에 배정된 TASK가 없습니다.</p>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {prevPending.length > 0 && (
-                    <button className="btn btn-ghost text-xs"
-                      onClick={() => pd.goTo(prevPending[0].startDate)}>
-                      ← 이전 기간 미완료 {prevPending.length}건 보기
-                    </button>
-                  )}
-                  {!pd.showsToday && (
-                    <button className="btn btn-ghost text-xs" onClick={pd.today}>오늘로 이동</button>
-                  )}
-                  <button className="btn btn-primary text-xs"
-                    onClick={() => setModal({ mode: 'create', prefill: { startDate: firstDay, endDate: firstDay } })}>
-                    + 이 기간에 TASK 등록
-                  </button>
-                </div>
-              </div>
-            )}
+            <TimelineHeader days={pd.days} scale={pd.scale} today={today} label="TASK" dayTotals={dayTotals} />
+            {groups.length === 0 && emptyState}
             <div data-testid="timeline-rows" className="pt-1">
             {groups.map((g) =>
               g.v.isParent ? (
@@ -328,12 +396,17 @@ export function MyDashboard() {
                       >{collapsed.has(g.v.task.id) ? '▶' : '▼'}</button>
                       <button
                         className="min-w-0 truncate text-left text-xs font-bold text-ink underline-offset-2 hover:underline"
-                        onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })}
+                        onClick={() => setSelectedId(g.v.task.id)}
                       >{g.v.task.title}</button>
-                      <span className="shrink-0 text-[10px] text-ink-faint">({g.visible.length})</span>
+                    <span className="shrink-0 text-[10px] text-ink-faint">
+                        ({g.visible.length}) · {fmtH(g.v.estimatedHours)} · {g.v.progress}%
+                    </span>
                     </div>
-                    <TaskBar view={g.v} days={pd.days} todayISO={today} settings={settings}
-                      onClick={() => setModal({ mode: 'edit', taskId: g.v.task.id })} />
+                    <ParentRail
+                      view={g.v} days={pd.days}
+                      atRisk={g.v.children.some((c) => isAtRisk(c, today, settings))}
+                      onClick={() => setSelectedId(g.v.task.id)}
+                    />
                   </div>
                   {!collapsed.has(g.v.task.id) &&
                     g.visible.map((l, i) => renderLeaf(l, i === g.visible.length - 1 ? '└' : '├'))}
@@ -344,9 +417,12 @@ export function MyDashboard() {
             </div>
           </div>
         </TimelineScroller>
+        )}
       </div>
     </div>
+      {pd.scale !== 'day' && (
       <aside className="flex min-w-0 flex-col gap-4">
+        {panel}
         <div className="ui-card p-4">
           <h3 className="pb-2 text-sm font-bold">미배정 TASK <span className="font-medium text-ink-faint">({unassigned.length})</span></h3>
           <p className="pb-2 text-[11px] text-ink-faint">항목을 왼쪽 타임라인의 요일로 끌어다 놓으면 나에게 배정됩니다.</p>
@@ -400,6 +476,7 @@ export function MyDashboard() {
           </div>
         </div>
       </aside>
+      )}
       {modal && <TaskModal state={modal} onClose={() => setModal(null)} onSwitch={setModal} onSaved={setSavedId} />}
       {completing && <CompleteDialog taskId={completing} onClose={() => setCompleting(null)} />}
     </div>

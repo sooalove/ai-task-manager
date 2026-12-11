@@ -36,7 +36,16 @@ export function migrate(raw: unknown): AppData {
       ...s,
       customFields: Array.isArray(s.customFields) ? s.customFields : [],
     })),
-    tasks: merged.tasks.map((t) => ({ ...t, checklist: Array.isArray(t.checklist) ? t.checklist : [] })),
+    tasks: merged.tasks.map((t) => {
+      // workLog 정규화: 숫자가 아니거나 0 이하인 기록은 버린다 (기록 유무 판정이 깨지지 않게)
+      const entries = Object.entries((t as { workLog?: Record<string, unknown> }).workLog ?? {})
+        .filter((e): e is [string, number] => typeof e[1] === 'number' && e[1] > 0)
+      return {
+        ...t,
+        checklist: Array.isArray(t.checklist) ? t.checklist : [],
+        workLog: entries.length > 0 ? Object.fromEntries(entries) : undefined,
+      }
+    }),
   }
 }
 

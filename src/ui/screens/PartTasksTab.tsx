@@ -8,6 +8,7 @@ import { isAtRisk } from '../../domain/risk'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
 import { barSpan } from '../ganttUtils'
+import { ParentRail } from '../components/ParentRail'
 import { TaskBar } from '../components/TaskBar'
 import { PeriodBar } from '../components/PeriodBar'
 import { TimelineHeader, TimelineScroller, TodayOverlay, timelineVars } from '../components/TimelineGrid'
@@ -115,8 +116,16 @@ export function PartTasksTab() {
             onClick={() => setCompleting(v.task.id)}>완료</button>
         )}
       </div>
-      <TaskBar view={v} days={pd.days} todayISO={today} settings={settings}
-        onClick={() => setModal({ mode: 'edit', taskId: v.task.id })} />
+      {v.isParent ? (
+        <ParentRail
+          view={v} days={pd.days}
+          atRisk={v.children.some((c) => isAtRisk(c, today, settings))}
+          onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}
+        />
+      ) : (
+        <TaskBar view={v} days={pd.days} todayISO={today} settings={settings}
+          onClick={() => setModal({ mode: 'edit', taskId: v.task.id })} />
+      )}
     </div>
   )
 

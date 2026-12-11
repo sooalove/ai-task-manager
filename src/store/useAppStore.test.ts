@@ -833,3 +833,19 @@ describe('일자별 수행시간(workLog)', () => {
     expect(store.getState().data.tasks.find((t) => t.id === id)!.status).toBe('IN_PROGRESS')
   })
 })
+
+describe('workLog와 actualHours 동기화', () => {
+  it('setWorkHours는 actualHours를 기록 합계로 재계산한다 (편차 배지·템플릿 학습·롤업의 단일 진실)', () => {
+    const { store } = freshStore()
+    const r = store.getState().createTask(mkInput({ title: '동기화 대상' }))
+    if (!r.ok) throw new Error()
+    store.getState().setWorkHours(r.id, '2026-12-07', 2)
+    store.getState().setWorkHours(r.id, '2026-12-08', 1.5)
+    expect(store.getState().data.tasks.find((t) => t.id === r.id)!.actualHours).toBe(3.5)
+    store.getState().setWorkHours(r.id, '2026-12-08', 0)
+    expect(store.getState().data.tasks.find((t) => t.id === r.id)!.actualHours).toBe(2)
+    // 기록을 전부 지우면 '기록 없음' 상태로 복귀
+    store.getState().setWorkHours(r.id, '2026-12-07', 0)
+    expect(store.getState().data.tasks.find((t) => t.id === r.id)!.actualHours).toBeUndefined()
+  })
+})
