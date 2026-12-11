@@ -87,7 +87,10 @@ describe('공유 상태 동기화', () => {
     const { base } = ctx
     const { body } = await setup(base)
     const auth = { authorization: `Bearer ${body.token}` }
-    const task = { id: 't1', partId: body.partId, title: '주간 보고', cycleType: 'WEEKLY', status: 'TODO' }
+    const task = {
+      id: 't1', partId: body.partId, title: '주간 보고', cycleType: 'WEEKLY', status: 'TODO',
+      startDate: '2026-12-07', endDate: '2026-12-11', estimatedHours: 2, progress: 0, checklist: [],
+    }
     const r = await api(base, '/api/ops', {
       method: 'POST', headers: auth,
       body: { ops: [{ op: 'upsert', collection: 'tasks', id: 't1', data: task }] },
@@ -105,7 +108,10 @@ describe('공유 상태 동기화', () => {
     const { base } = ctx
     const { body } = await setup(base)
     const auth = { authorization: `Bearer ${body.token}` }
-    const mk = (id, title) => ({ ops: [{ op: 'upsert', collection: 'tasks', id, data: { id, title } }] })
+    const mk = (id, title) => ({ ops: [{ op: 'upsert', collection: 'tasks', id, data: {
+      id, title, partId: body.partId, startDate: '2026-12-07', endDate: '2026-12-11',
+      status: 'TODO', estimatedHours: 1, progress: 0, checklist: [],
+    } }] })
     await api(base, '/api/ops', { method: 'POST', headers: auth, body: mk('a', 'A안') })
     const after = await (await api(base, '/api/ops', { method: 'POST', headers: auth, body: mk('b', 'B안') })).json()
     expect(after.state.tasks.map((t) => t.title).sort()).toEqual(['A안', 'B안'])
@@ -115,7 +121,10 @@ describe('공유 상태 동기화', () => {
     const { base } = ctx
     const { body } = await setup(base)
     const auth = { authorization: `Bearer ${body.token}` }
-    await api(base, '/api/ops', { method: 'POST', headers: auth, body: { ops: [{ op: 'upsert', collection: 'tasks', id: 'x', data: { id: 'x' } }] } })
+    await api(base, '/api/ops', { method: 'POST', headers: auth, body: { ops: [{ op: 'upsert', collection: 'tasks', id: 'x', data: {
+      id: 'x', partId: body.partId, title: '지울 일', startDate: '2026-12-07', endDate: '2026-12-11',
+      status: 'TODO', estimatedHours: 1, progress: 0, checklist: [],
+    } }] } })
     const after = await (await api(base, '/api/ops', { method: 'POST', headers: auth, body: { ops: [{ op: 'delete', collection: 'tasks', id: 'x' }] } })).json()
     expect(after.state.tasks).toEqual([])
   })
@@ -329,5 +338,213 @@ describe('DB 스키마 버전 관리', () => {
     runMigrations(db)
     expect(dbSchemaVersion(db)).toBe(CURRENT_DB_VERSION)
     expect(db.prepare("SELECT id FROM entities WHERE id = 't-keep'").get()).toBeTruthy()
+  })
+})
+
+// ── 2차 진단 반영: 서버 인가·검증·세션·효율 ──────────────────────────
+
+async function teamCtx() {
+  const { base } = ctx
+  const { body: leader } = await setup(base, '100001')
+  const lAuth = { authorization: `Bearer ${leader.token}` }
+  const made = await (await api(base, '/api/members', {
+    method: 'POST', headers: lAuth, body: { name: '박대리', employeeNo: '200002' },
+  })).json()
+  const login = await (await api(base, '/api/auth/login', {
+    method: 'POST', body: { memberId: made.memberId, password: initialPw('200002') },
+  })).json()
+  const mAuth = { authorization: `Bearer ${login.token}` }
+  return { base, leader, lAuth, memberId: made.memberId, mAuth, memberToken: login.token }
+}
+const ops = (base, headers, list) =>
+  api(base, '/api/ops', { method: 'POST', headers, body: { ops: list } })
+const stateOf = async (base, headers) =>
+  (await (await api(base, '/api/state', { headers })).json()).state
+
+describe('서버 인가 — 파트원이 넘볼 수 없는 것', () => {
+  it('파트원은 members를 쓸 수 없다 (role 자기승격·파트장 삭제 403)', async () => {
+    const { base, leader, lAuth, memberId, mAuth } = await teamCtx()
+    const me = (await stateOf(base, lAuth)).members.find((m) => m.id === memberId)
+    const up = await ops(base, mAuth, [{ op: 'upsert', collection: 'members', id: memberId, data: { ...me, role: 'LEADER' } }])
+    expect(up.status).toBe(403)
+    const del = await ops(base, mAuth, [{ op: 'delete', collection: 'members', id: leader.memberId }])
+    expect(del.status).toBe(403)
+    // 파트장 계정은 살아 있다
+    expect((await api(base, '/api/state', { headers: lAuth })).status).toBe(200)
+  })
+
+  it('파트원은 settings·parts를 쓸 수 없다', async () => {
+    const { base, leader, mAuth } = await teamCtx()
+    const s = await ops(base, mAuth, [{ op: 'upsert', collection: 'settings', id: leader.partId, data: { partId: leader.partId, standardDailyHours: 1 } }])
+    expect(s.status).toBe(403)
+    const p = await ops(base, mAuth, [{ op: 'upsert', collection: 'parts', id: leader.partId, data: { id: leader.partId, name: '탈취' } }])
+    expect(p.status).toBe(403)
+  })
+
+  it('파트원은 다른 파트 partId를 위조해 쓸 수 없다', async () => {
+    const { base, mAuth } = await teamCtx()
+    const r = await ops(base, mAuth, [{ op: 'upsert', collection: 'tasks', id: 't-x', data: {
+      id: 't-x', partId: '남의파트', title: '위조', startDate: '2026-12-01', endDate: '2026-12-02',
+      status: 'TODO', estimatedHours: 1, progress: 0, checklist: [],
+    } }])
+    expect(r.status).toBe(403)
+  })
+
+  it('게시판 작성자는 서버가 토큰 기준으로 강제한다 (사칭 차단)', async () => {
+    const { base, leader, lAuth, memberId, mAuth } = await teamCtx()
+    const r = await ops(base, mAuth, [{ op: 'upsert', collection: 'feedback', id: 'f1', data: {
+      id: 'f1', partId: leader.partId, category: 'BUG', title: '사칭', body: '본문',
+      status: 'APPLIED', authorId: leader.memberId, authorName: '김파트장', replies: [],
+      createdAt: 'x', updatedAt: 'x',
+    } }])
+    expect(r.status).toBe(200)
+    const f = (await stateOf(base, lAuth)).feedback[0]
+    expect(f.authorId).toBe(memberId) // 사칭 불가
+    expect(f.status).toBe('REQUESTED') // 신규 글 상태 강제
+  })
+
+  it('게시판 상태 변경은 파트장만 — 작성자 본인도 내용만 고칠 수 있다', async () => {
+    const { base, leader, lAuth, memberId, mAuth } = await teamCtx()
+    await ops(base, mAuth, [{ op: 'upsert', collection: 'feedback', id: 'f1', data: {
+      id: 'f1', partId: leader.partId, category: 'BUG', title: '글', body: '본문',
+      status: 'REQUESTED', authorId: memberId, authorName: '박대리', replies: [],
+      createdAt: 'x', updatedAt: 'x',
+    } }])
+    const cur = (await stateOf(base, lAuth)).feedback[0]
+    // 작성자가 status만 APPLIED로 → 유지(강제)되고 내용 수정은 반영
+    await ops(base, mAuth, [{ op: 'upsert', collection: 'feedback', id: 'f1', data: { ...cur, title: '고친 글', status: 'APPLIED' } }])
+    let f = (await stateOf(base, lAuth)).feedback[0]
+    expect(f.title).toBe('고친 글')
+    expect(f.status).toBe('REQUESTED')
+    // 파트장은 상태 변경 가능
+    await ops(base, lAuth, [{ op: 'upsert', collection: 'feedback', id: 'f1', data: { ...f, status: 'PLANNED' } }])
+    f = (await stateOf(base, lAuth)).feedback[0]
+    expect(f.status).toBe('PLANNED')
+  })
+
+  it('남의 글은 내용 수정·삭제 불가, 답글 추가는 가능 (작성자 강제)', async () => {
+    const { base, leader, lAuth, memberId, mAuth } = await teamCtx()
+    // 파트장이 글 작성
+    await ops(base, lAuth, [{ op: 'upsert', collection: 'feedback', id: 'f2', data: {
+      id: 'f2', partId: leader.partId, category: 'IMPROVEMENT', title: '파트장 글', body: 'b',
+      status: 'REQUESTED', authorId: leader.memberId, authorName: '김파트장', replies: [],
+      createdAt: 'x', updatedAt: 'x',
+    } }])
+    const cur = (await stateOf(base, lAuth)).feedback[0]
+    // 파트원이 본문 변조 시도 → 403
+    const tamper = await ops(base, mAuth, [{ op: 'upsert', collection: 'feedback', id: 'f2', data: { ...cur, body: '변조' } }])
+    expect(tamper.status).toBe(403)
+    // 파트원이 삭제 시도 → 403
+    expect((await ops(base, mAuth, [{ op: 'delete', collection: 'feedback', id: 'f2' }])).status).toBe(403)
+    // 답글 추가는 허용 + 작성자 강제
+    const withReply = { ...cur, replies: [{ id: 'r1', authorId: leader.memberId, authorName: '김파트장', body: '답글', createdAt: 'x' }] }
+    expect((await ops(base, mAuth, [{ op: 'upsert', collection: 'feedback', id: 'f2', data: withReply }])).status).toBe(200)
+    const f = (await stateOf(base, lAuth)).feedback[0]
+    expect(f.replies[0].authorId).toBe(memberId)
+  })
+
+  it('settings는 부분 문서를 보내도 기존 필드가 보존된다 (서버측 병합)', async () => {
+    const { base, leader, lAuth } = await teamCtx()
+    await ops(base, lAuth, [{ op: 'upsert', collection: 'settings', id: leader.partId, data: {
+      partId: leader.partId, standardDailyHours: 8, hourUnit: 0.5, holidays: ['2026-01-01'],
+    } }])
+    await ops(base, lAuth, [{ op: 'upsert', collection: 'settings', id: leader.partId, data: {
+      partId: leader.partId, standardDailyHours: 9,
+    } }])
+    const s = (await stateOf(base, lAuth)).settings[0]
+    expect(s.standardDailyHours).toBe(9)
+    expect(s.hourUnit).toBe(0.5)
+    expect(s.holidays).toEqual(['2026-01-01'])
+  })
+
+  it('tasks 필수 필드가 빠지면 400', async () => {
+    const { base, leader, lAuth } = await teamCtx()
+    const r = await ops(base, lAuth, [{ op: 'upsert', collection: 'tasks', id: 't1', data: { id: 't1', partId: leader.partId } }])
+    expect(r.status).toBe(400)
+  })
+
+  it('ops 직행으로도 사번 중복은 막힌다', async () => {
+    const { base, leader, lAuth } = await teamCtx()
+    const r = await ops(base, lAuth, [{ op: 'upsert', collection: 'members', id: 'ghost', data: {
+      id: 'ghost', partId: leader.partId, name: '유령', employeeNo: '200002', role: 'MEMBER',
+    } }])
+    expect(r.status).toBe(400)
+  })
+
+  it('/api/state는 내 파트 데이터만 내려준다', async () => {
+    const { base, leader, lAuth } = await teamCtx()
+    // 파트장이 다른 파트 행을 직접 만들어도 (parts는 리더 허용) 내 state에는 안 내려온다
+    await ops(base, lAuth, [
+      { op: 'upsert', collection: 'parts', id: 'p2', data: { id: 'p2', name: '다른파트', createdAt: 'x' } },
+      { op: 'upsert', collection: 'tasks', id: 't2', data: {
+        id: 't2', partId: 'p2', title: '남의 일', startDate: '2026-12-01', endDate: '2026-12-02',
+        status: 'TODO', estimatedHours: 1, progress: 0, checklist: [],
+      } },
+    ])
+    const s = await stateOf(base, lAuth)
+    expect(s.tasks.find((t) => t.id === 't2')).toBeUndefined()
+    expect(s.parts.find((p) => p.id === 'p2')).toBeUndefined()
+  })
+})
+
+describe('세션·로그인 위생', () => {
+  it('비인증 로스터에 사번이 없다', async () => {
+    const { base } = await teamCtx()
+    const roster = await (await api(base, '/api/members')).json()
+    for (const m of roster.members) expect(m.employeeNo).toBeUndefined()
+  })
+
+  it('로그인 5회 실패 시 잠시 잠긴다 (429)', async () => {
+    const { base, memberId } = await teamCtx()
+    for (let i = 0; i < 5; i++) {
+      const r = await api(base, '/api/auth/login', { method: 'POST', body: { memberId, password: 'wrong' } })
+      expect(r.status).toBe(401)
+    }
+    const locked = await api(base, '/api/auth/login', { method: 'POST', body: { memberId, password: initialPw('200002') } })
+    expect(locked.status).toBe(429)
+  })
+
+  it('본인 비밀번호를 바꾸면 다른 기기의 세션이 로그아웃된다', async () => {
+    const { base, memberId, mAuth, memberToken } = await teamCtx()
+    // 두 번째 기기 로그인
+    const second = await (await api(base, '/api/auth/login', {
+      method: 'POST', body: { memberId, password: initialPw('200002') },
+    })).json()
+    const sAuth = { authorization: `Bearer ${second.token}` }
+    // 첫 기기에서 비밀번호 변경
+    const r = await api(base, '/api/members/password', {
+      method: 'POST', headers: mAuth, body: { memberId, password: 'new-pass-123' },
+    })
+    expect(r.status).toBe(200)
+    expect((await api(base, '/api/state', { headers: sAuth })).status).toBe(401) // 다른 기기 차단
+    expect((await api(base, '/api/state', { headers: { authorization: `Bearer ${memberToken}` } })).status).toBe(200) // 내 기기 유지
+  })
+})
+
+describe('동기화 효율·충돌', () => {
+  it('GET /api/version은 버전 숫자만 돌려준다', async () => {
+    const { base, lAuth } = await teamCtx()
+    const r = await (await api(base, '/api/version', { headers: lAuth })).json()
+    expect(typeof r.version).toBe('number')
+    expect(r.state).toBeUndefined()
+  })
+
+  it('낡은 baseUpdatedAt의 upsert는 건너뛰고 conflicts로 알려준다', async () => {
+    const { base, leader, lAuth, mAuth } = await teamCtx()
+    const task = {
+      id: 't1', partId: leader.partId, title: 'v1', startDate: '2026-12-01', endDate: '2026-12-02',
+      status: 'TODO', estimatedHours: 1, progress: 0, checklist: [], createdAt: 'a', updatedAt: 'a',
+    }
+    await ops(base, lAuth, [{ op: 'upsert', collection: 'tasks', id: 't1', data: task }])
+    // 파트장이 v2로 갱신
+    await ops(base, lAuth, [{ op: 'upsert', collection: 'tasks', id: 't1', data: { ...task, title: 'v2', updatedAt: 'b' } }])
+    // 파트원이 v1 기준(updatedAt 'a')으로 덮어쓰기 시도
+    const stale = await (await ops(base, mAuth, [{
+      op: 'upsert', collection: 'tasks', id: 't1', baseUpdatedAt: 'a',
+      data: { ...task, title: '늦은 수정', updatedAt: 'c' },
+    }])).json()
+    expect(stale.conflicts).toEqual([{ collection: 'tasks', id: 't1' }])
+    const t = (await stateOf(base, lAuth)).tasks.find((x) => x.id === 't1')
+    expect(t.title).toBe('v2') // 늦은 쪽이 이기지 않는다
   })
 })

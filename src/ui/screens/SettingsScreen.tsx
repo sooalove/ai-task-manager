@@ -16,11 +16,16 @@ function Notice({ note }: { note: Note }) {
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, children, locked }: { title: string; children: ReactNode; locked?: boolean }) {
   return (
     <section className="ui-card flex flex-col gap-3 p-4">
-      <h3 className="border-b border-line pb-2.5 text-[13px] font-bold tracking-tight">{title}</h3>
-      {children}
+      <h3 className="border-b border-line pb-2.5 text-[13px] font-bold tracking-tight">
+        {title}
+        {locked && <span className="ml-2 text-[11px] font-medium text-ink-faint">🔒 파트장 전용</span>}
+      </h3>
+      {locked
+        ? <fieldset disabled className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0 opacity-60">{children}</fieldset>
+        : children}
     </section>
   )
 }
@@ -72,6 +77,8 @@ export function SettingsScreen() {
   const me = store.data.members.find((m) => m.id === store.data.loggedInMemberId)
   // 서버 모드: 비밀번호는 서버가 보관한다. 구성원에는 설정 여부(hasPassword)만 내려온다.
   const serverMode = isServerMode()
+  // 공유 서버에서는 파트 운영(설정·구성원·초기화)이 파트장 전용 — 서버 인가와 짝을 이루는 UI 가드
+  const canManage = !serverMode || me?.role === 'LEADER'
   const hasPw = (m?: { passwordHash?: string; hasPassword?: boolean }) =>
     Boolean(serverMode ? m?.hasPassword : m?.passwordHash)
   const changePassword = (memberId: string, password: string | null) =>
@@ -126,6 +133,7 @@ export function SettingsScreen() {
           <input className="field w-40" defaultValue={part.name} key={part.id}
             onBlur={(e) => e.target.value.trim() && store.renamePart(part.id, e.target.value.trim())} />
         </label>
+        {!serverMode && (
         <div className="flex gap-2 text-sm">
           <input className="field min-w-0 flex-1" placeholder="새 파트 이름"
             value={newPartName} onChange={(e) => setNewPartName(e.target.value)} />
@@ -145,6 +153,7 @@ export function SettingsScreen() {
             파트 추가
           </button>
         </div>
+        )}
         <hr className="border-line" />
         {members.map((m) => (
           <div key={m.id} className="flex flex-wrap items-center gap-2 text-sm">
@@ -180,7 +189,7 @@ export function SettingsScreen() {
                   }}>비밀번호 초기화</button>
               </>
             )}
-            {m.id !== me?.id && (
+            {canManage && m.id !== me?.id && (
               <button className="text-xs font-medium text-risk-text underline-offset-2 hover:underline"
                 onClick={() => {
                   if (window.confirm(`${m.name}을(를) 제거할까요? 담당 TASK는 미배정으로 바뀝니다.`)) {
@@ -190,6 +199,7 @@ export function SettingsScreen() {
             )}
           </div>
         ))}
+        {canManage && (
         <div className="flex flex-wrap gap-2 text-sm">
           <input className="field min-w-0 flex-1" placeholder="이름" aria-label="새 구성원 이름"
             value={newMemberName} onChange={(e) => setNewMemberName(e.target.value)} />
@@ -203,9 +213,12 @@ export function SettingsScreen() {
           </select>
           <button className="btn btn-ghost shrink-0" onClick={addMember}>추가</button>
         </div>
+        )}
+        {canManage && (
         <p className="text-xs leading-5 text-ink-faint">
           추가하면 초기 비밀번호가 <b>사번1234!</b> 로 자동 설정됩니다. 본인이 첫 로그인에서 반드시 바꾸게 됩니다.
         </p>
+        )}
         <Notice note={partNote} />
       </Section>
 
@@ -238,7 +251,7 @@ export function SettingsScreen() {
         <Notice note={pwNote} />
       </Section>
 
-      <Section title="근무 기준">
+      <Section title="근무 기준" locked={!canManage}>
         <NumberField label="하루 표준 근무시간 (h)" value={settings.standardDailyHours} step={0.5} min={1}
           onCommit={(v) => store.updateSettings({ standardDailyHours: v })} />
         <NumberField label="과부하 경계 (h 초과 시 🔴)" value={settings.overloadThresholdHours} step={0.5} min={1}
@@ -280,7 +293,7 @@ export function SettingsScreen() {
         </div>
       </Section>
 
-      <Section title="공수 규칙">
+      <Section title="공수 규칙" locked={!canManage}>
         <label className="flex items-center justify-between gap-2 text-sm">
           공수 입력 단위 (h)
           <select className="field" value={settings.hourUnit}
@@ -294,7 +307,7 @@ export function SettingsScreen() {
           onCommit={(v) => store.updateSettings({ varianceThresholdRatio: v / 100 })} />
       </Section>
 
-      <Section title="지연 판별">
+      <Section title="지연 판별" locked={!canManage}>
         <NumberField label="마감 임박 기준 (D-일)" value={settings.dueSoonDays} step={1} min={0}
           onCommit={(v) => store.updateSettings({ dueSoonDays: v })} />
         <label className="flex items-center justify-between text-sm">
@@ -304,7 +317,7 @@ export function SettingsScreen() {
         </label>
       </Section>
 
-      <Section title="주기 / 템플릿">
+      <Section title="주기 / 템플릿" locked={!canManage}>
         <div className="flex flex-wrap gap-1">
           {CYCLE_TYPES.map((c) => (
             <label key={c} className={`chip ${settings.enabledCycleTypes.includes(c) ? 'chip-on' : ''}`}>
@@ -326,6 +339,10 @@ export function SettingsScreen() {
               .then(() => setBackupNote({ text: '내보내기 JSON을 클립보드에 복사했습니다.', tone: 'ok' }))
               .catch(() => setBackupNote({ text: '클립보드 복사에 실패했습니다. 아래 입력란을 활용하세요.', tone: 'error' }))
           }}>JSON 내보내기 (클립보드 복사)</button>
+        {!canManage && (
+          <p className="text-xs text-ink-faint">가져오기·초기화는 파트장만 할 수 있습니다.</p>
+        )}
+        {canManage && <>
         <textarea className="field text-xs" rows={3}
           placeholder="백업 JSON을 붙여넣고 [가져오기]"
           value={importText} onChange={(e) => setImportText(e.target.value)} />
@@ -344,6 +361,7 @@ export function SettingsScreen() {
               }
             }}>데모 데이터로 초기화</button>
         </div>
+        </>}
         <Notice note={backupNote} />
       </Section>
     </div>

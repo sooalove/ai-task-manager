@@ -131,6 +131,15 @@ export function checkLogin(db, memberId, password) {
 }
 
 // ── 세션
+/** 본인 비밀번호 변경 시: 지금 쓰는 토큰만 남기고 다른 기기 세션을 모두 끊는다 */
+export function dropOtherSessions(db, memberId, keepToken) {
+  db.prepare('DELETE FROM sessions WHERE member_id = ? AND token != ?').run(memberId, keepToken ?? '')
+}
+/** 만료된 세션 행 정리 — 기동·로그인 시점에 호출한다 */
+export function purgeExpiredSessions(db) {
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(new Date().toISOString())
+}
+
 export function createSession(db, memberId) {
   const token = randomBytes(32).toString('hex')
   const expires = new Date(Date.now() + SESSION_DAYS * 86400_000).toISOString()
@@ -156,13 +165,26 @@ export function dropSessionsOf(db, memberId) {
 }
 
 // ── 공유 상태
-export function readState(db) {
+/** 한 행을 JSON으로 — 인가·병합 검사용 */
+export function getEntity(db, collection, id) {
+  const row = db.prepare('SELECT data FROM entities WHERE collection = ? AND id = ?').get(collection, id)
+  if (!row) return null
+  try { return JSON.parse(row.data) } catch { return null }
+}
+
+/** partId를 주면 그 파트의 데이터만 내려준다 (멀티 파트 격리) */
+export function readState(db, partId = null) {
   const state = {}
   for (const c of COLLECTIONS) state[c] = []
   const rows = db.prepare('SELECT collection, data FROM entities').all()
   for (const r of rows) {
     if (!state[r.collection]) continue
-    state[r.collection].push(JSON.parse(r.data))
+    const doc = JSON.parse(r.data)
+    if (partId !== null) {
+      const owner = r.collection === 'parts' ? doc.id : doc.partId
+      if (owner !== undefined && owner !== partId) continue
+    }
+    state[r.collection].push(doc)
   }
   // 구성원에는 비밀번호 설정 여부만 노출한다 (해시는 서버 밖으로 나가지 않는다)
   const creds = db.prepare('SELECT member_id, must_change FROM credentials').all()
@@ -188,19 +210,126 @@ function bumpVersion(db) {
   return next
 }
 
+// ── 쓰기 규칙 (2차 진단 반영)
+const forbid = (msg) => { const e = new Error(msg); e.status = 403; return e }
+
+/** 파트장만 쓸 수 있는 컬렉션 — 구성원·설정·파트는 운영의 뼈대다 */
+const LEADER_ONLY = ['members', 'settings', 'parts']
+
+/** 컬렉션별 최소 스키마 — 부분 쓰기로 문서가 소실되거나 깨진 행이 저장되는 것을 막는다 */
+const SCHEMAS = {
+  parts: { id: 'string', name: 'string' },
+  members: { id: 'string', partId: 'string', name: 'string', role: 'string' },
+  tasks: {
+    id: 'string', partId: 'string', title: 'string', startDate: 'string', endDate: 'string',
+    status: 'string', estimatedHours: 'number', progress: 'number', checklist: 'array',
+  },
+  templates: {
+    id: 'string', partId: 'string', title: 'string', cycleType: 'string',
+    estimatedHours: 'number', children: 'array', history: 'array', version: 'number',
+  },
+  capacityOverrides: { id: 'string', partId: 'string', memberId: 'string', date: 'string', availableHours: 'number' },
+  settings: { partId: 'string' },
+  feedback: {
+    id: 'string', partId: 'string', title: 'string', body: 'string',
+    category: 'string', status: 'string', replies: 'array',
+  },
+}
+
+function validateRow(collection, data) {
+  for (const [k, t] of Object.entries(SCHEMAS[collection] ?? {})) {
+    const v = data?.[k]
+    const ok = t === 'array' ? Array.isArray(v) : typeof v === t
+    if (!ok) throw new Error(`${collection}.${k} 필드가 없거나 형식이 틀립니다.`)
+  }
+}
+
+/** 게시판 쓰기 규칙: 작성자는 서버가 토큰에서 주입, 상태 변경·남의 글은 파트장만 */
+function authorizeFeedback(db, o, actor) {
+  const ex = getEntity(db, 'feedback', o.id)
+  const isLeader = actor.role === 'LEADER'
+  if (o.op === 'delete') {
+    if (ex && !isLeader && ex.authorId !== actor.id) throw forbid('작성자 또는 파트장만 삭제할 수 있습니다.')
+    return o
+  }
+  let data = o.data
+  if (!ex) {
+    // 신규 글 — 작성자·파트·상태를 행위자 기준으로 강제한다 (사칭·상태 선점 차단)
+    data = {
+      ...data, partId: actor.partId, authorId: actor.id, authorName: actor.name, status: 'REQUESTED',
+      replies: (data.replies ?? []).map((r) => ({ ...r, authorId: actor.id, authorName: actor.name })),
+    }
+    return { ...o, data }
+  }
+  const isAuthor = ex.authorId === actor.id
+  // 답글: 추가분은 행위자 명의로, 남의 답글 수정·삭제는 파트장만
+  const exReplies = new Map((ex.replies ?? []).map((r) => [r.id, r]))
+  const replies = []
+  for (const r of data.replies ?? []) {
+    const old = exReplies.get(r.id)
+    if (!old) { replies.push({ ...r, authorId: actor.id, authorName: actor.name }); continue }
+    if (JSON.stringify(old) !== JSON.stringify(r) && !isLeader && old.authorId !== actor.id) {
+      throw forbid('남의 답글은 수정할 수 없습니다.')
+    }
+    replies.push(isLeader || old.authorId === actor.id ? r : old)
+  }
+  for (const [rid, old] of exReplies) {
+    if (!(data.replies ?? []).some((r) => r.id === rid) && !isLeader && old.authorId !== actor.id) {
+      throw forbid('남의 답글은 삭제할 수 없습니다.')
+    }
+  }
+  if (!isLeader) {
+    if (!isAuthor) {
+      for (const k of ['title', 'body', 'category']) {
+        if (data[k] !== ex[k]) throw forbid('남의 글은 수정할 수 없습니다.')
+      }
+    }
+    // 상태·작성자·파트는 파트원이 바꿀 수 없다
+    data = { ...data, status: ex.status, authorId: ex.authorId, authorName: ex.authorName, partId: ex.partId }
+  } else {
+    data = { ...data, authorId: ex.authorId, authorName: ex.authorName } // 파트장도 작성자 변조는 불가
+  }
+  return { ...o, data: { ...data, replies } }
+}
+
 /**
  * 변경 연산을 한 트랜잭션으로 적용한다.
- * ops: [{ op: 'upsert'|'delete', collection, id, data? }]
+ * ops: [{ op: 'upsert'|'delete', collection, id, data?, baseUpdatedAt? }]
+ * actor를 주면(API 경로) 인가 규칙을 적용하고, 없으면(서버 내부) 그대로 쓴다.
+ * 반환: { version, conflicts } — baseUpdatedAt이 낡은 upsert는 건너뛰고 conflicts에 담는다.
  */
-export function applyOps(db, ops) {
+export function applyOps(db, ops, actor = null) {
   const upsert = db.prepare(`INSERT INTO entities (collection, id, data, updated_at) VALUES (?, ?, ?, ?)
                              ON CONFLICT(collection, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`)
   const remove = db.prepare('DELETE FROM entities WHERE collection = ? AND id = ?')
+  const conflicts = []
   db.exec('BEGIN')
   try {
-    for (const o of ops) {
+    for (let o of ops) {
       if (!COLLECTIONS.includes(o.collection)) throw new Error(`알 수 없는 컬렉션: ${o.collection}`)
       if (!o.id) throw new Error('id가 없습니다.')
+
+      if (actor) {
+        if (LEADER_ONLY.includes(o.collection) && actor.role !== 'LEADER') {
+          throw forbid('파트장만 변경할 수 있는 항목입니다.')
+        }
+        if (o.collection === 'feedback') o = authorizeFeedback(db, o, actor)
+        if (actor.role !== 'LEADER') {
+          // 파트 경계 강제 — 다른 파트의 행은 만들지도 고치지도 지우지도 못한다
+          const ex = getEntity(db, o.collection, o.id)
+          const exOwner = o.collection === 'parts' ? ex?.id : ex?.partId
+          if (ex && exOwner !== undefined && exOwner !== actor.partId) {
+            throw forbid('다른 파트의 데이터는 변경할 수 없습니다.')
+          }
+          if (o.op === 'upsert') {
+            const owner = o.collection === 'parts' ? o.data?.id : o.data?.partId
+            if (owner !== undefined && owner !== actor.partId) {
+              throw forbid('다른 파트의 데이터는 변경할 수 없습니다.')
+            }
+          }
+        }
+      }
+
       if (o.op === 'delete') {
         remove.run(o.collection, o.id)
         if (o.collection === 'members') {
@@ -208,12 +337,29 @@ export function applyOps(db, ops) {
           db.prepare('DELETE FROM sessions WHERE member_id = ?').run(o.id)
         }
       } else if (o.op === 'upsert') {
-        // 비밀번호 해시는 엔티티에 저장하지 않는다 (credentials 테이블 전용)
         let data = o.data
+        if (o.collection === 'settings') {
+          // 부분 문서가 와도 기존 설정이 소실되지 않게 서버에서 병합한다
+          const ex = getEntity(db, 'settings', o.id)
+          if (ex) data = { ...ex, ...data }
+        }
         if (o.collection === 'members') {
-          data = { ...o.data, passwordHash: undefined, hasPassword: undefined, mustChangePassword: undefined }
-          if (data.employeeNo !== undefined && !/^\d{6}$/.test(String(data.employeeNo))) {
-            throw new Error('사번은 숫자 6자리입니다.')
+          // 비밀번호 해시는 엔티티에 저장하지 않는다 (credentials 테이블 전용)
+          data = { ...data, passwordHash: undefined, hasPassword: undefined, mustChangePassword: undefined }
+          if (data.employeeNo !== undefined) {
+            if (!/^\d{6}$/.test(String(data.employeeNo))) throw new Error('사번은 숫자 6자리입니다.')
+            if (employeeNoTaken(db, String(data.employeeNo), o.id)) {
+              throw new Error(`이미 등록된 사번입니다: ${data.employeeNo}`)
+            }
+          }
+        }
+        validateRow(o.collection, data)
+        // 낙관적 잠금 — 내가 본 이후 다른 사람이 고쳤으면 덮어쓰지 않고 알려준다
+        if (o.baseUpdatedAt !== undefined) {
+          const ex = getEntity(db, o.collection, o.id)
+          if (ex && ex.updatedAt !== undefined && ex.updatedAt !== o.baseUpdatedAt) {
+            conflicts.push({ collection: o.collection, id: o.id })
+            continue
           }
         }
         upsert.run(o.collection, o.id, JSON.stringify(data), nowISO())
@@ -223,7 +369,7 @@ export function applyOps(db, ops) {
     }
     const version = bumpVersion(db)
     db.exec('COMMIT')
-    return version
+    return { version, conflicts }
   } catch (e) {
     db.exec('ROLLBACK')
     throw e

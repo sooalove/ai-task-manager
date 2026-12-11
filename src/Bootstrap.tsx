@@ -33,6 +33,8 @@ export function Bootstrap() {
       token: getToken()!,
       onRemoteChange: (data) => useAppStore.getState().receiveRemote(data),
       onError: (m) => setSyncError(m),
+      onConflict: (n) =>
+        setSyncError(`다른 사람이 같은 항목을 먼저 수정해 ${n}건은 반영되지 않았습니다. 화면을 최신 내용으로 갱신했습니다.`),
       onUnauthorized: () => { setToken(null); setPhase({ kind: 'login', empty: false }) },
     })
     try {

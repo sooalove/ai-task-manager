@@ -10,7 +10,6 @@ export interface ServerMember {
   id: string
   partId: string
   name: string
-  employeeNo?: string
   role: 'LEADER' | 'MEMBER'
   hasPassword: boolean
 }

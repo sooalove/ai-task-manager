@@ -190,3 +190,43 @@ describe('설정 알림은 동작한 섹션에만 표시된다 (H3)', () => {
     expect(note.className).toContain('text-load-ok-text') // 성공 톤
   })
 })
+
+describe('서버 모드 권한 가드 (2차 진단 P1-②·⑪)', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(async () => {
+    const { setServerMode } = await import('../../data/backend')
+    setServerMode(false)
+    cleanup()
+  })
+
+  it('파트원에게는 초기화·가져오기·구성원 제거가 잠긴다', async () => {
+    const { setServerMode } = await import('../../data/backend')
+    setServerMode(true)
+    loginAs('박대리') // MEMBER
+    render(<SettingsScreen />)
+    expect(screen.queryByText('데모 데이터로 초기화')).toBeNull()
+    expect(screen.queryByText('가져오기')).toBeNull()
+    expect(screen.queryByText('제거')).toBeNull()
+    expect(screen.getAllByText(/파트장 전용/).length).toBeGreaterThan(0)
+  })
+
+  it('파트장에게는 운영 컨트롤이 그대로 보인다', async () => {
+    const { setServerMode } = await import('../../data/backend')
+    setServerMode(true)
+    loginAs('김파트장') // LEADER
+    render(<SettingsScreen />)
+    expect(screen.getByText('데모 데이터로 초기화')).toBeInTheDocument()
+    expect(screen.getByText('가져오기')).toBeInTheDocument()
+    expect(screen.queryByText(/파트장 전용/)).toBeNull()
+  })
+
+  it('서버 모드에서는 파트 추가가 숨는다 (파트 격리)', async () => {
+    const { setServerMode } = await import('../../data/backend')
+    setServerMode(true)
+    loginAs('김파트장')
+    render(<SettingsScreen />)
+    expect(screen.queryByText('파트 추가')).toBeNull()
+  })
+})

@@ -108,10 +108,7 @@ export function ServerLoginScreen({ empty, onReady }: { empty: boolean; onReady:
               m.role === 'LEADER' ? 'bg-accent text-white' : 'bg-accent-soft text-accent'}`}>
               {m.name.charAt(0)}
             </span>
-            <span className="flex-1 font-medium">
-              {m.name}
-              {m.employeeNo && <span className="ml-1.5 font-mono text-xs text-ink-faint">{m.employeeNo}</span>}
-            </span>
+            <span className="flex-1 font-medium">{m.name}</span>
             <span className="text-xs text-ink-faint">
               {m.role === 'LEADER' ? '파트장' : '파트원'}{m.hasPassword ? ' · 🔒' : ' · 비밀번호 미설정'}
             </span>
@@ -135,9 +132,8 @@ export function ServerLoginScreen({ empty, onReady }: { empty: boolean; onReady:
             </p>
           ) : (
             <p className="text-xs text-ink-faint">
-              처음이라면 초기 비밀번호
-              {selected.employeeNo ? <b> {selected.employeeNo}1234!</b> : <b> 사번1234!</b>}
-              를 입력하세요. 바로 새 비밀번호로 바꾸게 됩니다.
+              처음이라면 초기 비밀번호 <b>내 사번1234!</b> (사번 6자리 + 1234!)를 입력하세요.
+              바로 새 비밀번호로 바꾸게 됩니다.
             </p>
           )}
         </form>

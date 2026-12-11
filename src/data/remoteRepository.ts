@@ -16,6 +16,8 @@ export interface Op {
   collection: SharedCollection
   id: string
   data?: unknown
+  /** 낙관적 잠금 기준 — 내가 마지막으로 본 행의 updatedAt. 서버가 불일치 시 덮지 않고 conflict로 알린다 */
+  baseUpdatedAt?: string
 }
 
 /**
@@ -32,9 +34,11 @@ export function diffState(prev: AppData | null, next: AppData): Op[] {
       const id = idOf(c, row)
       if (!id) continue
       seen.add(id)
-      const old = before.get(id)
+      const old = before.get(id) as Record<string, unknown> | undefined
       if (!old || JSON.stringify(old) !== JSON.stringify(row)) {
-        ops.push({ op: 'upsert', collection: c, id, data: row })
+        const op: Op = { op: 'upsert', collection: c, id, data: row }
+        if (typeof old?.updatedAt === 'string') op.baseUpdatedAt = old.updatedAt
+        ops.push(op)
       }
     }
     for (const id of before.keys()) {
@@ -65,6 +69,8 @@ export interface RemoteOptions {
   onRemoteChange?: (data: AppData) => void
   onError?: (message: string) => void
   onUnauthorized?: () => void
+  /** 다른 사람이 먼저 고쳐 내 변경 일부가 반영되지 않았을 때 (건수) */
+  onConflict?: (count: number) => void
 }
 
 /**
@@ -130,11 +136,14 @@ export class RemoteRepository implements Repository {
         const msg = await res.json().catch(() => ({})) as { error?: string }
         throw new Error(msg.error ?? `저장 실패 (${res.status})`)
       }
-      const body = await res.json() as { version: number; state: Partial<AppData> }
+      const body = await res.json() as {
+        version: number; conflicts?: Array<{ collection: SharedCollection; id: string }>; state: Partial<AppData>
+      }
       this.version = body.version
-      this.pushed = attempted
-      // 서버가 돌려준 최신 상태에 다른 사람의 변경이 섞여 있으면 화면에 반영
-      this.applyRemote(body.state, attempted)
+      if (body.conflicts?.length) this.opts.onConflict?.(body.conflicts.length)
+      // 전송 왕복 사이에 사용자가 더 입력했다면 그 행들은 서버 응답으로 덮지 않는다
+      const editedInFlight = this.cache !== attempted ? diffState(attempted, this.cache) : []
+      this.applyRemote(body.state, attempted, editedInFlight)
     } catch (e) {
       this.opts.onError?.(e instanceof Error ? e.message : String(e))
     } finally {
@@ -145,16 +154,36 @@ export class RemoteRepository implements Repository {
     }
   }
 
-  private applyRemote(shared: Partial<AppData>, localBase: AppData) {
-    const merged = mergeState(shared, {
+  private applyRemote(shared: Partial<AppData>, localBase: AppData, protect: Op[] = []) {
+    const session = {
       loggedInMemberId: localBase.loggedInMemberId,
       currentMemberId: localBase.currentMemberId,
       currentPartId: localBase.currentPartId,
-    })
-    if (JSON.stringify(merged) === JSON.stringify(this.cache)) return
-    this.cache = merged
-    this.pushed = merged
-    this.opts.onRemoteChange?.(merged)
+    }
+    const serverTruth = mergeState(shared, session)
+    if (protect.length === 0) {
+      this.pushed = serverTruth
+      if (JSON.stringify(serverTruth) === JSON.stringify(this.cache)) return
+      this.cache = serverTruth
+      this.opts.onRemoteChange?.(serverTruth)
+      return
+    }
+    // 전송 중 편집된 행은 내 값을 유지한다. pushed는 서버 진실이므로
+    // 다음 flush의 diff에 그 행이 자동으로 다시 실린다 — 입력이 되감기지 않는다.
+    const local = this.cache
+    let next = serverTruth
+    for (const op of protect) {
+      const c = op.collection
+      const rows = (next[c] as unknown as Record<string, unknown>[]).filter((r) => idOf(c, r) !== op.id)
+      if (op.op === 'upsert' && local) {
+        const mine = (local[c] as unknown as Record<string, unknown>[]).find((r) => idOf(c, r) === op.id)
+        if (mine) rows.push(mine)
+      }
+      next = { ...next, [c]: rows } as AppData
+    }
+    this.pushed = serverTruth
+    this.cache = next
+    this.opts.onRemoteChange?.(next)
   }
 
   /** 다른 사람이 바꾼 내용을 주기적으로 받아온다 */
@@ -172,11 +201,16 @@ export class RemoteRepository implements Repository {
     // 보낼 게 남아 있으면 먼저 보낸다 (내 변경이 덮이지 않도록)
     if (diffState(this.pushed, this.cache).length > 0) return
     try {
+      // 버전만 먼저 확인 — 변경이 없으면 전체 상태를 내려받지 않는다
+      const vres = await fetch(this.url('/api/version'), { headers: this.headers() })
+      if (vres.status === 401) { this.opts.onUnauthorized?.(); return }
+      if (!vres.ok) return
+      const { version } = await vres.json() as { version: number }
+      if (version === this.version) return
       const res = await fetch(this.url('/api/state'), { headers: this.headers() })
       if (res.status === 401) { this.opts.onUnauthorized?.(); return }
       if (!res.ok) return
       const body = await res.json() as { version: number; state: Partial<AppData> }
-      if (body.version === this.version) return
       this.version = body.version
       this.applyRemote(body.state, this.cache)
     } catch {

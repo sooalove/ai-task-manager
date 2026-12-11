@@ -3,8 +3,9 @@ import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import {
-  applyOps, checkLogin, createSession, dropSession, dropSessionsOf, employeeNoTaken, hasPassword,
-  isEmpty, memberIdForToken, mustChangePassword, newId, openDb, readState, setPassword, stateVersion,
+  applyOps, checkLogin, createSession, dropOtherSessions, dropSession, dropSessionsOf,
+  employeeNoTaken, getEntity, hasPassword, isEmpty, memberIdForToken, mustChangePassword,
+  newId, openDb, purgeExpiredSessions, readState, setPassword, stateVersion,
 } from './db.js'
 
 const EMPLOYEE_NO = /^\d{6}$/
@@ -20,9 +21,16 @@ const MIME = {
 
 const json = (res, status, body) => {
   const text = JSON.stringify(body)
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  })
   res.end(text)
 }
+
+// 로그인 시도 제한 — 계정당 연속 5회 실패 시 60초 잠금 (초기 비밀번호 추측 방어)
+const LOGIN_MAX_FAILS = 5
+const LOGIN_LOCK_MS = 60_000
 
 async function readBody(req, limitBytes = 8 * 1024 * 1024) {
   const chunks = []
@@ -43,6 +51,12 @@ const bearer = (req) => {
 
 export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
   const db = openDb(dbFile)
+  purgeExpiredSessions(db)
+  const loginGuard = new Map() // memberId → { fails, lockedUntil }
+  const actorOf = (memberId) => {
+    const m = getEntity(db, 'members', memberId)
+    return m ? { id: m.id, partId: m.partId, role: m.role, name: m.name } : null
+  }
 
   const handlers = {
     'GET /api/health': async (_req, res) => json(res, 200, { ok: true, empty: isEmpty(db) }),
@@ -70,25 +84,36 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
       })
     },
 
-    // 로그인 가능한 구성원 목록 (이름만 — 비밀번호 유무 포함)
+    // 로그인 가능한 구성원 목록 — 이름·역할만. 사번은 비인증 응답에 싣지 않는다
     'GET /api/members': async (_req, res) => {
       const state = readState(db)
       return json(res, 200, {
         members: state.members.map((m) => ({
-          id: m.id, partId: m.partId, name: m.name, role: m.role,
-          employeeNo: m.employeeNo, hasPassword: m.hasPassword,
+          id: m.id, partId: m.partId, name: m.name, role: m.role, hasPassword: m.hasPassword,
         })),
         parts: state.parts.map((p) => ({ id: p.id, name: p.name })),
       })
     },
 
     'POST /api/auth/login': async (req, res) => {
+      purgeExpiredSessions(db)
       const { memberId, password } = await readBody(req)
       if (!memberId) return json(res, 400, { error: '구성원을 선택하세요.' })
+      const guard = loginGuard.get(memberId)
+      if (guard?.lockedUntil && guard.lockedUntil > Date.now()) {
+        return json(res, 429, { error: '로그인 시도가 많아 잠시 잠겼습니다. 1분 후 다시 시도하세요.' })
+      }
       if (!hasPassword(db, memberId)) {
         return json(res, 403, { error: '비밀번호가 설정되지 않은 계정입니다. 파트장에게 초기 비밀번호를 요청하세요.' })
       }
-      if (!checkLogin(db, memberId, password)) return json(res, 401, { error: '비밀번호가 일치하지 않습니다.' })
+      if (!checkLogin(db, memberId, password)) {
+        const fails = (guard?.fails ?? 0) + 1
+        loginGuard.set(memberId, {
+          fails, lockedUntil: fails >= LOGIN_MAX_FAILS ? Date.now() + LOGIN_LOCK_MS : 0,
+        })
+        return json(res, 401, { error: '비밀번호가 일치하지 않습니다.' })
+      }
+      loginGuard.delete(memberId)
       const session = createSession(db, memberId)
       return json(res, 200, { token: session.token, memberId, mustChangePassword: mustChangePassword(db, memberId) })
     },
@@ -108,19 +133,26 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
       json(res, 200, {
         version: stateVersion(db), memberId,
         mustChangePassword: mustChangePassword(db, memberId),
-        state: readState(db),
+        state: readState(db, actorOf(memberId)?.partId ?? null),
       }),
 
+    // 변경 유무만 확인하는 경량 폴링용 — 전체 상태 전송 없이 버전만
+    'GET /api/version': async (_req, res) => json(res, 200, { version: stateVersion(db) }),
+
     // 변경분만 보낸다 — 서로 다른 항목을 고친 두 사람의 작업이 모두 남는다
-    'POST /api/ops': async (req, res) => {
+    'POST /api/ops': async (req, res, memberId) => {
       const { ops } = await readBody(req)
       if (!Array.isArray(ops)) return json(res, 400, { error: 'ops 배열이 필요합니다.' })
-      if (ops.length === 0) return json(res, 200, { version: stateVersion(db), state: readState(db) })
+      const actor = actorOf(memberId)
+      if (!actor) return json(res, 403, { error: '구성원 정보를 찾을 수 없습니다.' })
+      if (ops.length === 0) {
+        return json(res, 200, { version: stateVersion(db), state: readState(db, actor.partId) })
+      }
       try {
-        const version = applyOps(db, ops)
-        return json(res, 200, { version, state: readState(db) })
+        const { version, conflicts } = applyOps(db, ops, actor)
+        return json(res, 200, { version, conflicts, state: readState(db, actor.partId) })
       } catch (e) {
-        return json(res, 400, { error: String(e.message ?? e) })
+        return json(res, e?.status === 403 ? 403 : 400, { error: String(e.message ?? e) })
       }
     },
 
@@ -193,6 +225,7 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
         return json(res, 400, { error: '초기 비밀번호와 다른 비밀번호로 바꿔주세요.' })
       }
       setPassword(db, memberId, password, { mustChange: false })
+      dropOtherSessions(db, memberId, bearer(req)) // 지금 기기만 남기고 다른 기기 세션 해제
       return json(res, 200, { ok: true })
     },
   }
@@ -212,7 +245,9 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
       const body = await readFile(file)
       const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream'
       const cache = file.includes(`${'/assets/'}`) ? 'public, max-age=31536000, immutable' : 'no-cache'
-      res.writeHead(200, { 'content-type': type, 'cache-control': cache })
+      const headers = { 'content-type': type, 'cache-control': cache, 'x-content-type-options': 'nosniff' }
+      if (type.startsWith('text/html')) headers['x-frame-options'] = 'DENY'
+      res.writeHead(200, headers)
       res.end(body)
     } catch {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })

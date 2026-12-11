@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { emptyData } from './repository'
 import type { AppData } from './repository'
-import { diffState, mergeState } from './remoteRepository'
+import { diffState, mergeState, RemoteRepository } from './remoteRepository'
 
 const base = (): AppData => ({
   ...emptyData(),
@@ -89,5 +89,120 @@ describe('mergeState — 서버 상태 + 이 브라우저 세션', () => {
       { loggedInMemberId: 'm1' },
     )
     expect(merged.loggedInMemberId).toBe('m1')
+  })
+})
+
+// ── 2차 진단 반영: 전송 중 편집 보호 · 경량 폴링 · 충돌 ──────────────
+
+const fullTask = (id: string, title: string, updatedAt = 'u1') => ({
+  id, partId: 'p1', cycleType: 'SINGLE' as const, title,
+  startDate: '2026-12-07', endDate: '2026-12-11', status: 'TODO' as const,
+  estimatedHours: 1, progress: 0, checklist: [], createdAt: 'c1', updatedAt,
+})
+const res = (value: unknown) => ({ ok: true, status: 200, json: async () => value })
+
+describe('diffState — 낙관적 잠금 기준값', () => {
+  it('기존 행을 고친 upsert에는 이전 updatedAt이 baseUpdatedAt으로 실린다', () => {
+    const prev = { ...emptyData(), tasks: [fullTask('t1', 'v1', 'a')] }
+    const next = { ...prev, tasks: [fullTask('t1', 'v2', 'b')] }
+    const ops = diffState(prev, next)
+    expect(ops[0]).toMatchObject({ op: 'upsert', id: 't1', baseUpdatedAt: 'a' })
+  })
+
+  it('새 행에는 baseUpdatedAt이 없다', () => {
+    const next = { ...emptyData(), tasks: [fullTask('t1', 'v1')] }
+    const ops = diffState(emptyData(), next)
+    expect('baseUpdatedAt' in ops[0]).toBe(false)
+  })
+})
+
+describe('RemoteRepository — 전송·폴링 동작', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  function wire(handlers: { onOps?: (body: unknown) => unknown; onVersion?: () => unknown; onState?: () => unknown }) {
+    const sent: Array<{ ops: Array<Record<string, unknown>> }> = []
+    const pending: Array<(v: unknown) => void> = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/api/version')) return res(handlers.onVersion?.() ?? { version: 1 })
+      if (url.endsWith('/api/ops')) {
+        const body = JSON.parse(String(init?.body))
+        sent.push(body)
+        const v = handlers.onOps?.(body)
+        if (v === 'HOLD') return new Promise((r) => pending.push(r as (v: unknown) => void))
+        return res(v)
+      }
+      if (url.endsWith('/api/state')) return res(handlers.onState?.() ?? { version: 1, memberId: 'm1', state: {} })
+      throw new Error(`unexpected fetch: ${url}`)
+    }))
+    return { sent, release: (v: unknown) => pending.shift()?.(res(v)) }
+  }
+
+  it('flush 왕복 중 입력한 변경은 응답으로 덮이지 않고 다음 전송에 실린다', async () => {
+    const t1 = fullTask('t1', 'v1', 'a')
+    let hold = true
+    const { sent, release } = wire({
+      onState: () => ({ version: 1, memberId: 'm1', state: { tasks: [t1] } }),
+      onOps: () => (hold ? 'HOLD' : { version: 3, state: { tasks: [fullTask('t1', 'v3', 'c')] } }),
+    })
+    const repo = new RemoteRepository({ token: 'tk', debounceMs: 9_999_999 })
+    const data = await repo.prime({})
+    repo.save({ ...data, tasks: [fullTask('t1', 'v2', 'b')] })
+    const flushing = repo.flush()
+    // 서버 왕복 사이에 사용자가 더 입력했다
+    repo.save({ ...data, tasks: [fullTask('t1', 'v3', 'c')] })
+    release({ version: 2, state: { tasks: [fullTask('t1', 'v2', 'b')] } })
+    await flushing
+    expect((repo.load()!.tasks[0] as { title: string }).title).toBe('v3') // 내 입력이 살아 있다
+    hold = false
+    await repo.flush() // 다음 전송에 자동으로 실린다
+    expect(sent).toHaveLength(2)
+    expect((sent[1].ops[0] as { data: { title: string } }).data.title).toBe('v3')
+  })
+
+  it('서버가 conflicts를 주면 통지하고 서버 값으로 갱신된다', async () => {
+    const t1 = fullTask('t1', 'v1', 'a')
+    const onConflict = vi.fn()
+    wire({
+      onState: () => ({ version: 1, memberId: 'm1', state: { tasks: [t1] } }),
+      onOps: () => ({
+        version: 2, conflicts: [{ collection: 'tasks', id: 't1' }],
+        state: { tasks: [fullTask('t1', '상대방 수정', 'z')] },
+      }),
+    })
+    const repo = new RemoteRepository({ token: 'tk', debounceMs: 9_999_999, onConflict })
+    const data = await repo.prime({})
+    repo.save({ ...data, tasks: [fullTask('t1', '늦은 수정', 'b')] })
+    await repo.flush()
+    expect(onConflict).toHaveBeenCalledWith(1)
+    expect((repo.load()!.tasks[0] as { title: string }).title).toBe('상대방 수정')
+  })
+
+  it('pull은 버전이 그대로면 상태 본문을 받지 않는다', async () => {
+    let stateCalls = 0
+    wire({
+      onVersion: () => ({ version: 1 }),
+      onState: () => { stateCalls += 1; return { version: 1, memberId: 'm1', state: {} } },
+    })
+    const repo = new RemoteRepository({ token: 'tk' })
+    await repo.prime({})
+    expect(stateCalls).toBe(1) // prime
+    await repo.pull()
+    await repo.pull()
+    expect(stateCalls).toBe(1) // 버전 동일 — 본문 요청 없음
+  })
+
+  it('pull은 버전이 다를 때만 상태를 받아온다', async () => {
+    let version = 1
+    let stateCalls = 0
+    wire({
+      onVersion: () => ({ version }),
+      onState: () => { stateCalls += 1; return { version, memberId: 'm1', state: { tasks: [fullTask('t1', `v${version}`)] } } },
+    })
+    const repo = new RemoteRepository({ token: 'tk' })
+    await repo.prime({})
+    version = 2
+    await repo.pull()
+    expect(stateCalls).toBe(2)
+    expect((repo.load()!.tasks[0] as { title: string }).title).toBe('v2')
   })
 })
