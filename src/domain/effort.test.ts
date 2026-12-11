@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { divideHours, effortOutlook, splitPeriod } from './effort'
+import { divideHours, effortOutlook, splitPeriod, workLogTotals } from './effort'
 
 const S = {
   standardDailyHours: 8,
@@ -78,5 +78,29 @@ describe('splitPeriod (기간을 영업일 기준 N개 구간으로)', () => {
       { start: '2026-12-07', end: '2026-12-07' },
       { start: '2026-12-08', end: '2026-12-08' },
     ])
+  })
+})
+
+describe('workLogTotals — 날짜별 수행시간 합계', () => {
+  it('여러 TASK의 같은 날짜 기록을 합산하고, 기록 없는 날은 0으로 두지 않는다', () => {
+    const tasks = [
+      { workLog: { '2026-12-07': 2, '2026-12-08': 1.5 } },
+      { workLog: { '2026-12-08': 3 } },
+      {}, // workLog 없는 TASK
+    ]
+    expect(workLogTotals(tasks, ['2026-12-07', '2026-12-08', '2026-12-09'])).toEqual({
+      '2026-12-07': 2,
+      '2026-12-08': 4.5,
+    })
+  })
+
+  it('보는 기간 밖의 기록은 무시한다', () => {
+    const tasks = [{ workLog: { '2026-11-30': 8, '2026-12-07': 1 } }]
+    expect(workLogTotals(tasks, ['2026-12-07'])).toEqual({ '2026-12-07': 1 })
+  })
+
+  it('부동소수 합산 오차를 0.01h 단위로 정리한다', () => {
+    const tasks = [{ workLog: { '2026-12-07': 0.1 } }, { workLog: { '2026-12-07': 0.2 } }]
+    expect(workLogTotals(tasks, ['2026-12-07'])).toEqual({ '2026-12-07': 0.3 })
   })
 })

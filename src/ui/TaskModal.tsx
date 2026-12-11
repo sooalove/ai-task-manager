@@ -901,7 +901,9 @@ export function TaskModal(props: {
 export function CompleteDialog({ taskId, onClose }: { taskId: ID; onClose: () => void }) {
   const store = useAppStore()
   const task = store.data.tasks.find((t) => t.id === taskId)
-  const [actualHours, setActualHours] = useState(task?.estimatedHours ?? 1)
+  // 일자별 수행시간을 기록해 왔다면 그 합계가 실제 공수의 자연스러운 기본값
+  const logged = Math.round(Object.values(task?.workLog ?? {}).reduce((s, h) => s + h, 0) * 100) / 100
+  const [actualHours, setActualHours] = useState(logged > 0 ? logged : (task?.estimatedHours ?? 1))
   // 완료 후 템플릿 저장 단계 (구글 캘린더식 '다음 행동' 확인)
   const [outcome, setOutcome] = useState<CompleteOutcome | null>(null)
   const [saveNote, setSaveNote] = useState<string | null>(null)
@@ -955,7 +957,10 @@ export function CompleteDialog({ taskId, onClose }: { taskId: ID; onClose: () =>
       <div className="flex flex-col gap-3.5 text-sm">
         <p className="font-semibold">{task.title}</p>
         <label className="flex flex-col gap-1.5">
-          <span className="field-label">실제 투입 공수 (h) — 예상 {fmtH(task.estimatedHours)}</span>
+          <span className="field-label">
+            실제 투입 공수 (h) — 예상 {fmtH(task.estimatedHours)}
+            {logged > 0 && <span className="font-normal text-ink-faint"> · 기록 합계 {fmtH(logged)}</span>}
+          </span>
           <input
             type="number" step={0.5} min={0} className="field"
             value={actualHours} onChange={(e) => setActualHours(Number(e.target.value))}

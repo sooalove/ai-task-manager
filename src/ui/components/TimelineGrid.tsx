@@ -47,15 +47,28 @@ export function weekStartSet(days: string[]): Set<number> {
   return new Set(weekGroups(days).slice(1).map((g) => g.start))
 }
 
-/** 공통 날짜 머리글. 월 단위는 주차 밴드 + 날짜 숫자 2단, 그 외는 1단. */
-export function TimelineHeader({ days, scale, today, label }: {
+/** 0.5h 단위 시간을 짧게 (8 → '8h', 3.5 → '3.5h') */
+const shortH = (h: number) => `${Math.round(h * 100) / 100}h`
+
+/** 공통 날짜 머리글. 월 단위는 주차 밴드 + 날짜 숫자 2단, 그 외는 1단.
+ *  dayTotals를 주면 날짜 옆/아래에 그 날의 수행시간 합계를 보여준다. */
+export function TimelineHeader({ days, scale, today, label, dayTotals }: {
   days: string[]
   scale: PeriodScale
   today: string
   label?: ReactNode
+  dayTotals?: Record<string, number>
 }) {
   const month = scale === 'month'
   const groups = month ? weekGroups(days) : []
+  const total = (d: string) => {
+    const h = dayTotals?.[d]
+    return h && h > 0 ? (
+      <span className={`block text-[10px] font-semibold leading-3 ${d === today ? 'text-doing' : 'text-ink-soft'}`}>
+        {shortH(h)}
+      </span>
+    ) : null
+  }
   return (
     <div className="tl-row sticky top-0 z-20 border-b border-line bg-surface">
       <div
@@ -79,7 +92,7 @@ export function TimelineHeader({ days, scale, today, label }: {
         <div
           key={d}
           style={month ? { gridColumn: i + 2, gridRow: 2 } : undefined}
-          className={`truncate text-center ${month ? 'px-0.5 pb-1.5 pt-0.5 text-[11px]' : 'px-1 py-2 text-xs'} ${
+          className={`truncate text-center ${month ? 'px-0.5 pb-1 pt-0.5 text-[11px]' : 'px-1 py-1.5 text-xs'} ${
             d === today ? 'font-bold text-doing' : 'font-medium text-ink-faint'
           }`}
         >
@@ -90,6 +103,7 @@ export function TimelineHeader({ days, scale, today, label }: {
           ) : (
             dayHead(scale, d, WEEKDAY_SHORT)
           )}
+          {total(d)}
         </div>
       ))}
     </div>

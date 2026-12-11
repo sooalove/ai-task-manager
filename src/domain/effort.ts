@@ -71,3 +71,19 @@ export function splitPeriod(
   }
   return out
 }
+
+/** 날짜별 수행시간 합계 — 보는 기간(days)에 있는 workLog 기록만 더한다 */
+export function workLogTotals(
+  tasks: Array<{ workLog?: Record<string, number> }>,
+  days: string[],
+): Record<string, number> {
+  const inView = new Set(days)
+  const totals: Record<string, number> = {}
+  for (const t of tasks) {
+    for (const [date, hours] of Object.entries(t.workLog ?? {})) {
+      if (!inView.has(date)) continue
+      totals[date] = Math.round(((totals[date] ?? 0) + hours) * 100) / 100
+    }
+  }
+  return totals
+}
