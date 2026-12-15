@@ -10,9 +10,9 @@
   --font-sans:
     "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont,
     "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", sans-serif;
-  /* 워드마크 전용 — 기하학적인 SUIT로 로고 타입을 세운다 */
+  /* 워드마크 전용 — 기하학적 디스플레이체(Gmarket Sans)로 로고 타입을 세운다 */
   --font-brand:
-    "SUIT Variable", "Pretendard Variable", -apple-system, BlinkMacSystemFont,
+    "Gmarket Sans", "SUIT Variable", "Pretendard Variable", -apple-system,
     "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 
   /* 먹 — 한지 위의 잉크 중립 축 */
