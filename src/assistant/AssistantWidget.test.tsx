@@ -25,7 +25,7 @@ describe('업무 비서 위젯', () => {
   it('비서 버튼에 챙길 일 개수가 배지로 뜨고, 열면 오늘 브리핑이 보인다', () => {
     login('박대리')
     render(<AssistantWidget />)
-    fireEvent.click(screen.getByRole('button', { name: '업무 비서' }))
+    fireEvent.click(screen.getByRole('button', { name: '합 비서' }))
     expect(screen.getByText('오늘 브리핑')).toBeInTheDocument()
     expect(screen.getByText(/오늘 할 일/)).toBeInTheDocument()
   })
@@ -33,12 +33,12 @@ describe('업무 비서 위젯', () => {
   it('브리핑을 확인하면 사라지고, 다시 열어도 나오지 않는다 (기억)', () => {
     login('박대리')
     const { unmount } = render(<AssistantWidget />)
-    fireEvent.click(screen.getByRole('button', { name: '업무 비서' }))
+    fireEvent.click(screen.getByRole('button', { name: '합 비서' }))
     fireEvent.click(screen.getByRole('button', { name: '확인: 오늘 브리핑' }))
     expect(screen.queryByText('오늘 브리핑')).toBeNull()
     unmount()
     render(<AssistantWidget />)
-    fireEvent.click(screen.getByRole('button', { name: '업무 비서' }))
+    fireEvent.click(screen.getByRole('button', { name: '합 비서' }))
     expect(screen.queryByText('오늘 브리핑')).toBeNull()
   })
 
@@ -52,7 +52,7 @@ describe('업무 비서 위젯', () => {
       estimatedHours: 2, progress: 0, checklist: [],
     })
     if (!r.ok) throw new Error(r.error)
-    fireEvent.click(screen.getByRole('button', { name: '업무 비서' }))
+    fireEvent.click(screen.getByRole('button', { name: '합 비서' }))
     expect(screen.getByText('새로 배정된 TASK가 있습니다')).toBeInTheDocument()
     expect(screen.getByText(/긴급 데이터 추출/)).toBeInTheDocument()
   })
@@ -61,7 +61,7 @@ describe('업무 비서 위젯', () => {
     vi.setSystemTime(new Date('2026-12-09T17:10:00'))
     login('박대리')
     render(<AssistantWidget />)
-    fireEvent.click(screen.getByRole('button', { name: '업무 비서' }))
+    fireEvent.click(screen.getByRole('button', { name: '합 비서' }))
     expect(screen.getByText('퇴근 전 브리핑')).toBeInTheDocument()
   })
 })

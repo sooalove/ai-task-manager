@@ -73,8 +73,8 @@ export function AssistantWidget() {
     <>
       <button
         onClick={() => setOpen((v) => !v)}
-        aria-label="업무 비서"
-        title="업무 비서 — 오늘 브리핑·지연 방지·새 배정 알림"
+        aria-label="합 비서"
+        title="합 비서 — 오늘 브리핑·지연 방지·새 배정 알림"
         className="fixed right-5 bottom-5 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-xl text-white shadow-pop transition-colors hover:bg-accent-strong"
       >
         🤖
@@ -88,7 +88,7 @@ export function AssistantWidget() {
         <div className="fixed right-5 bottom-20 z-40 flex w-[22.5rem] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-ctl border border-line bg-surface shadow-pop">
           <header className="flex items-center gap-2 border-b border-line px-4 py-2.5">
             <span aria-hidden>🤖</span>
-            <h3 className="text-sm font-bold">업무 비서</h3>
+            <h3 className="text-sm font-bold">합 비서</h3>
             <span className="text-[11px] text-ink-faint">TASK가 제때 끝나도록 챙겨 드립니다</span>
             <button className="btn-quiet ml-auto rounded-full px-1.5" aria-label="비서 닫기"
               onClick={() => setOpen(false)}>✕</button>
