@@ -13,6 +13,21 @@ export interface BulkContext {
   members: Array<{ id: ID; name: string; employeeNo?: string }>
   /** 업무주기 라벨 (UI의 CYCLE_LABEL을 그대로 받는다 — 도메인은 UI를 모른다) */
   cycleLabels: Record<CycleType, string>
+  /** 파트에 정의된 TASK 속성 — 속성마다 열 하나, 값은 옵션 라벨 */
+  customFields?: Array<{ id: ID; name: string; options: Array<{ id: ID; label: string }> }>
+}
+
+const RESERVED = new Set<string>(['TASK ID', ...BULK_HEADERS])
+/** 예약 머리글과 겹치는 속성 이름은 열로 쓰지 않는다 */
+export const usableFields = (ctx: BulkContext) =>
+  (ctx.customFields ?? []).filter((f) => !RESERVED.has(f.name))
+
+/** 양식 머리글 — 속성 열은 업무주기 다음에 끼운다 */
+export function bulkHeaders(customFields: BulkContext['customFields']): string[] {
+  const names = usableFields({ customFields } as BulkContext).map((f) => f.name)
+  const base = [...BULK_HEADERS] as string[]
+  base.splice(base.indexOf('상위TASK제목'), 0, ...names)
+  return base
 }
 
 export interface BulkTaskDraft {
@@ -28,6 +43,8 @@ export interface BulkTaskDraft {
   parentTitle?: string
   checklist: string[]
   description?: string
+  /** 속성 id → 옵션 id. 속성이 정의된 파트에서는 빈 칸 = 속성 없음(빈 객체) */
+  customFields?: Record<ID, ID>
 }
 
 export interface RowNote { rowNo: number; message: string }
@@ -115,7 +132,23 @@ export function parseBulkRows(rows: Array<Record<string, unknown>>, ctx: BulkCon
       .filter(Boolean)
     const description = String(r['상세내용'] ?? '').trim() || undefined
 
-    drafts.push({ rowNo, taskId, title, assigneeId, startDate, endDate, estimatedHours, cycleType, parentTitle, checklist, description })
+    const fields = usableFields(ctx)
+    let customFields: Record<ID, ID> | undefined
+    if (fields.length > 0) {
+      customFields = {}
+      for (const f of fields) {
+        const label = String(r[f.name] ?? '').trim()
+        if (!label) continue
+        const opt = f.options.find((o) => o.label === label)
+        if (!opt) {
+          fail(`${f.name} 값을 알 수 없습니다: ${label} (${f.options.map((o) => o.label).join('/')})`)
+          return
+        }
+        customFields[f.id] = opt.id
+      }
+    }
+
+    drafts.push({ rowNo, taskId, title, assigneeId, startDate, endDate, estimatedHours, cycleType, parentTitle, checklist, description, customFields })
   })
 
   return { drafts, errors, warnings }
@@ -132,6 +165,7 @@ export interface BulkCreateInput {
   progress: number
   checklist: Array<{ text: string }>
   description?: string
+  customFields?: Record<ID, ID>
 }
 
 export interface ApplyIO {
@@ -170,6 +204,7 @@ export function applyDrafts(
     title: d.title, cycleType: d.cycleType, assigneeId: d.assigneeId, parentTaskId,
     startDate: d.startDate, endDate: d.endDate, estimatedHours: d.estimatedHours,
     progress: 0, checklist: d.checklist.map((text) => ({ text })), description: d.description,
+    customFields: d.customFields,
   })
   const news = drafts.filter((x) => !x.taskId)
   for (const d of news.filter((x) => !x.parentTitle)) {
@@ -200,12 +235,14 @@ interface ExportableTask {
   estimatedHours: number
   checklist: Array<{ text: string; done: boolean }>
   description?: string
+  customFields?: Record<ID, ID>
 }
 
 /** 현재 TASK를 양식과 같은 열로 — 다시 올리면 TASK ID 기준으로 갱신된다 */
 export function buildExportRows(tasks: ExportableTask[], ctx: BulkContext): Array<Record<string, string | number>> {
   const nameOf = (id?: ID) => ctx.members.find((m) => m.id === id)?.name ?? ''
   const byId = new Map(tasks.map((t) => [t.id, t]))
+  const fields = usableFields(ctx)
   const toRow = (t: ExportableTask): Record<string, string | number> => ({
     'TASK ID': t.id,
     제목: t.title,
@@ -214,6 +251,9 @@ export function buildExportRows(tasks: ExportableTask[], ctx: BulkContext): Arra
     마감일: t.endDate,
     예상공수: t.estimatedHours,
     업무주기: ctx.cycleLabels[t.cycleType] ?? '',
+    ...Object.fromEntries(fields.map((f) => [
+      f.name, f.options.find((o) => o.id === t.customFields?.[f.id])?.label ?? '',
+    ])),
     상위TASK제목: t.parentTaskId ? byId.get(t.parentTaskId)?.title ?? '' : '',
     체크리스트: t.checklist.map((c) => c.text).join('; '),
     상세내용: t.description ?? '',

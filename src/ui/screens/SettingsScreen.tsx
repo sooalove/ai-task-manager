@@ -3,7 +3,7 @@ import type { CycleType } from '../../types'
 import { CYCLE_TYPES } from '../../types'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { CYCLE_LABEL } from '../format'
-import { applyDrafts, BULK_HEADERS, buildExportRows, EXPORT_HEADERS, mergeChecklistTexts, parseBulkRows, type BulkParseResult } from '../../domain/bulkImport'
+import { applyDrafts, buildExportRows, bulkHeaders, mergeChecklistTexts, parseBulkRows, usableFields, type BulkParseResult } from '../../domain/bulkImport'
 import { newId } from '../../domain/uid'
 import { MarkdownField } from '../markdown/MarkdownField'
 import { isServerMode, serverAddMember, serverSetEmployeeNo, serverSetPassword } from '../../data/backend'
@@ -478,8 +478,11 @@ function CustomFieldsSection() {
 /** 엑셀 대량 등록 — 양식 내려받기 → 채워서 업로드 → 검증 미리보기 → 일괄 생성 */
 function BulkImportSection() {
   const store = useAppStore()
-  const { members } = partData(store.data)
+  const { members, settings } = partData(store.data)
   const partTasks = store.data.tasks.filter((t) => t.partId === store.data.currentPartId)
+  // 양식·내려받기·업로드가 모두 같은 열 정의를 쓴다 (TASK 속성 포함)
+  const ctx = { members, cycleLabels: CYCLE_LABEL, customFields: settings.customFields }
+  const headers = bulkHeaders(settings.customFields)
   const [preview, setPreview] = useState<BulkParseResult | null>(null)
   const [note, setNote] = useState<Note>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -487,12 +490,13 @@ function BulkImportSection() {
   const downloadTemplate = async () => {
     const XLSX = await import('xlsx') // 쓸 때만 로드 — 초기 번들을 무겁게 하지 않는다
     const sample = members[0]?.name ?? '홍길동'
-    const input = XLSX.utils.aoa_to_sheet([
-      [...BULK_HEADERS],
-      ['월 결산', '', '2026-12-14', '2026-12-18', 8, '매월', '', '', '하위가 이 제목을 상위TASK제목에 적으면 묶입니다'],
-      ['정산서 작성', sample, '2026-12-14', '2026-12-16', 4, '매월', '월 결산', '전표 마감; 정산서 초안', '# 참고\n- 마크다운 지원'],
-    ])
-    input['!cols'] = [22, 10, 12, 12, 9, 9, 16, 28, 36].map((wch) => ({ wch }))
+    const fieldSamples = Object.fromEntries(
+      usableFields(ctx).map((f) => [f.name, f.options[0]?.label ?? '']))
+    const input = XLSX.utils.json_to_sheet([
+      { 제목: '월 결산', 담당자: '', 시작일: '2026-12-14', 마감일: '2026-12-18', 예상공수: 8, 업무주기: '매월', ...fieldSamples, 상위TASK제목: '', 체크리스트: '', 상세내용: '하위가 이 제목을 상위TASK제목에 적으면 묶입니다' },
+      { 제목: '정산서 작성', 담당자: sample, 시작일: '2026-12-14', 마감일: '2026-12-16', 예상공수: 4, 업무주기: '매월', ...fieldSamples, 상위TASK제목: '월 결산', 체크리스트: '전표 마감; 정산서 초안', 상세내용: '# 참고\n- 마크다운 지원' },
+    ], { header: headers })
+    input['!cols'] = headers.map((h) => ({ wch: h === '제목' ? 22 : h === '체크리스트' ? 28 : h === '상세내용' ? 36 : 12 }))
     const guide = XLSX.utils.aoa_to_sheet([
       ['항목', '작성 방법'],
       ['제목', '필수. 파트 안에서 알아볼 수 있는 이름'],
@@ -504,6 +508,7 @@ function BulkImportSection() {
       ['체크리스트', '세미콜론(;)으로 구분'],
       ['상세내용', '마크다운 지원'],
       ['TASK ID', '(현재 TASK 내려받기 파일에만) 있으면 그 TASK를 갱신, 비우면 신규 등록'],
+      ...usableFields(ctx).map((f) => [f.name, `TASK 속성 — ${f.options.map((o) => o.label).join(' / ')} 중 하나 (비우면 없음)`]),
       [],
       ['구성원', members.map((m) => m.name).join(', ')],
     ])
@@ -516,9 +521,12 @@ function BulkImportSection() {
 
   const downloadTasks = async () => {
     const XLSX = await import('xlsx')
-    const rows = buildExportRows(partTasks, { members, cycleLabels: CYCLE_LABEL })
-    const ws = XLSX.utils.json_to_sheet(rows, { header: [...EXPORT_HEADERS] })
-    ws['!cols'] = [30, 22, 10, 12, 12, 9, 9, 16, 28, 36].map((wch) => ({ wch }))
+    const rows = buildExportRows(partTasks, ctx)
+    const exportHeaders = ['TASK ID', ...headers]
+    const ws = XLSX.utils.json_to_sheet(rows, { header: exportHeaders })
+    ws['!cols'] = exportHeaders.map((h) => ({
+      wch: h === 'TASK ID' ? 30 : h === '제목' ? 22 : h === '체크리스트' ? 28 : h === '상세내용' ? 36 : 12,
+    }))
     const note = XLSX.utils.aoa_to_sheet([
       ['이 파일은 현재 TASK 목록입니다.'],
       ['수정해서 다시 업로드하면 TASK ID 기준으로 기존 TASK가 갱신됩니다 (새로 생기지 않음).'],
@@ -539,7 +547,7 @@ function BulkImportSection() {
       const ws = wb.Sheets[wb.SheetNames[0]]
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' })
       setNote(null)
-      setPreview(parseBulkRows(rows, { members, cycleLabels: CYCLE_LABEL }))
+      setPreview(parseBulkRows(rows, ctx))
     } catch {
       setPreview(null)
       setNote({ text: '파일을 읽지 못했습니다. 내려받은 양식(.xlsx)에 입력했는지 확인하세요.', tone: 'error' })
@@ -564,6 +572,7 @@ function BulkImportSection() {
           startDate: d.startDate, endDate: d.endDate,
           estimatedHours: d.estimatedHours, cycleType: d.cycleType,
           description: d.description,
+          customFields: d.customFields,
           checklist: mergeChecklistTexts(t.checklist, d.checklist, newId),
         })
       },

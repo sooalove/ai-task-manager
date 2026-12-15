@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyDrafts, buildExportRows, mergeChecklistTexts, parseBulkRows, type BulkContext, type BulkCreateInput, type BulkTaskDraft } from './bulkImport'
+import { applyDrafts, buildExportRows, bulkHeaders, mergeChecklistTexts, parseBulkRows, type BulkContext, type BulkCreateInput, type BulkTaskDraft } from './bulkImport'
 
 const CYCLE_LABELS = {
   SINGLE: '단일', DAILY: '매일', WEEKLY: '매주', MONTHLY: '매월',
@@ -12,6 +12,9 @@ const CTX: BulkContext = {
     { id: 'm2', name: '최사원', employeeNo: '100003' },
   ],
   cycleLabels: CYCLE_LABELS,
+  customFields: [
+    { id: 'f1', name: '업무구분', options: [{ id: 'o1', label: '정기' }, { id: 'o2', label: '프로젝트' }] },
+  ],
 }
 
 const row = (over: Record<string, unknown>) => ({
@@ -207,5 +210,49 @@ describe('mergeChecklistTexts — 갱신 시 완료 체크 보존', () => {
       { id: 'a', text: '전표 마감', done: true },
       { id: 'new-id', text: '새 항목', done: false },
     ])
+  })
+})
+
+
+describe('TASK 속성(커스텀 필드) 열', () => {
+  it('속성 열은 옵션 라벨로 읽어 optionId로 바꾼다', () => {
+    const { drafts, errors } = parseBulkRows([row({ 업무구분: '정기' })], CTX)
+    expect(errors).toHaveLength(0)
+    expect(drafts[0].customFields).toEqual({ f1: 'o1' })
+  })
+
+  it('모르는 옵션이면 가능한 값과 함께 오류', () => {
+    const { errors } = parseBulkRows([row({ 업무구분: '수시' })], CTX)
+    expect(errors[0].message).toContain('업무구분')
+    expect(errors[0].message).toContain('정기')
+  })
+
+  it('비운 속성 칸은 속성 없음으로 처리한다 (갱신 시 제거 가능)', () => {
+    const { drafts } = parseBulkRows([row({ 업무구분: '' })], CTX)
+    expect(drafts[0].customFields).toEqual({})
+  })
+
+  it('양식 머리글에 속성 열이 업무주기 다음에 들어간다', () => {
+    const headers = bulkHeaders(CTX.customFields)
+    const i = headers.indexOf('업무주기')
+    expect(headers[i + 1]).toBe('업무구분')
+    expect(headers[i + 2]).toBe('상위TASK제목')
+  })
+
+  it('내려받기 행에도 속성이 라벨로 실린다', () => {
+    const tasks = [{
+      id: 't1', title: '정기 추출', assigneeId: 'm1', parentTaskId: undefined, cycleType: 'WEEKLY',
+      startDate: '2026-12-14', endDate: '2026-12-15', estimatedHours: 2, checklist: [],
+      description: undefined, customFields: { f1: 'o2' },
+    }]
+    const rows = buildExportRows(tasks as never, CTX)
+    expect(rows[0]['업무구분']).toBe('프로젝트')
+  })
+
+  it('applyDrafts의 신규 생성 입력에 customFields가 실린다', () => {
+    const h = io()
+    const { drafts } = parseBulkRows([row({ 업무구분: '정기' })], CTX)
+    applyDrafts(drafts, h.api)
+    expect(h.created[0].customFields).toEqual({ f1: 'o1' })
   })
 })
