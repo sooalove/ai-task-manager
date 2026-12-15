@@ -34,7 +34,7 @@ const isNewsSince = (p: FeedbackPost, seen: string) =>
 
 type View = { kind: 'list' } | { kind: 'detail'; id: ID } | { kind: 'new' }
 
-/** 우하단 플로팅 버튼 + 개선 요청 게시판 — 기능개선·오류 수집과 상태 관리 */
+/** 헤더의 [개선요청] 버튼 + 게시판 — 기능개선·오류 수집과 상태 관리 */
 export function FeedbackWidget() {
   const store = useAppStore()
   const { data } = store
@@ -68,11 +68,11 @@ export function FeedbackWidget() {
         onClick={openBoard}
         aria-label="개선 요청 게시판"
         title="개선 요청 게시판 — 기능개선·오류를 남겨주세요"
-        className="fixed right-5 bottom-5 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-accent text-xl text-white shadow-pop transition-colors hover:bg-accent-strong"
+        className="btn btn-ghost relative px-2.5 py-1 text-xs"
       >
-        💬
+        💬 개선요청
         {newsCount > 0 && (
-          <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-doing px-1 text-[11px] font-bold text-white ring-2 ring-surface">
+          <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-doing px-1 text-[10px] font-bold text-white ring-2 ring-surface">
             {newsCount}
           </span>
         )}

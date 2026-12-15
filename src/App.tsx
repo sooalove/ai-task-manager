@@ -5,6 +5,7 @@ import { MyDashboard } from './ui/screens/MyDashboard'
 import { PartOverview } from './ui/screens/PartOverview'
 import { TemplatesScreen } from './ui/screens/TemplatesScreen'
 import { SettingsScreen } from './ui/screens/SettingsScreen'
+import { AssistantWidget } from './assistant/AssistantWidget'
 import { FeedbackWidget } from './ui/feedback/FeedbackWidget'
 import { resetSessionView } from './ui/usePeriod'
 
@@ -64,6 +65,7 @@ export default function App() {
               {myPart?.name} · 👤 {me.name}
               {me.role === 'LEADER' ? ' (파트장)' : ''}
             </span>
+            <FeedbackWidget />
             <button
               className="btn btn-ghost px-2.5 py-1 text-xs"
               onClick={() => store.logout()}
@@ -80,7 +82,7 @@ export default function App() {
         {screen === 'templates' && <TemplatesScreen />}
         {screen === 'settings' && <SettingsScreen />}
       </main>
-      <FeedbackWidget />
+      <AssistantWidget />
     </div>
   )
 }
