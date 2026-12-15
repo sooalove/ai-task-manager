@@ -3,7 +3,7 @@ import type { CycleType } from '../../types'
 import { CYCLE_TYPES } from '../../types'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { CYCLE_LABEL } from '../format'
-import { BULK_HEADERS, createFromDrafts, parseBulkRows, type BulkParseResult } from '../../domain/bulkImport'
+import { applyDrafts, BULK_HEADERS, buildExportRows, EXPORT_HEADERS, mergeChecklistTexts, parseBulkRows, type BulkParseResult } from '../../domain/bulkImport'
 import { newId } from '../../domain/uid'
 import { MarkdownField } from '../markdown/MarkdownField'
 import { isServerMode, serverAddMember, serverSetEmployeeNo, serverSetPassword } from '../../data/backend'
@@ -479,6 +479,7 @@ function CustomFieldsSection() {
 function BulkImportSection() {
   const store = useAppStore()
   const { members } = partData(store.data)
+  const partTasks = store.data.tasks.filter((t) => t.partId === store.data.currentPartId)
   const [preview, setPreview] = useState<BulkParseResult | null>(null)
   const [note, setNote] = useState<Note>(null)
   const fileRef = useRef<HTMLInputElement>(null)
@@ -502,6 +503,7 @@ function BulkImportSection() {
       ['상위TASK제목', '같은 파일 안 다른 행의 제목을 적으면 그 TASK의 하위로 등록'],
       ['체크리스트', '세미콜론(;)으로 구분'],
       ['상세내용', '마크다운 지원'],
+      ['TASK ID', '(현재 TASK 내려받기 파일에만) 있으면 그 TASK를 갱신, 비우면 신규 등록'],
       [],
       ['구성원', members.map((m) => m.name).join(', ')],
     ])
@@ -510,6 +512,24 @@ function BulkImportSection() {
     XLSX.utils.book_append_sheet(wb, input, '입력')
     XLSX.utils.book_append_sheet(wb, guide, '작성 안내')
     XLSX.writeFile(wb, 'TASK_대량등록_양식.xlsx', { compression: true })
+  }
+
+  const downloadTasks = async () => {
+    const XLSX = await import('xlsx')
+    const rows = buildExportRows(partTasks, { members, cycleLabels: CYCLE_LABEL })
+    const ws = XLSX.utils.json_to_sheet(rows, { header: [...EXPORT_HEADERS] })
+    ws['!cols'] = [30, 22, 10, 12, 12, 9, 9, 16, 28, 36].map((wch) => ({ wch }))
+    const note = XLSX.utils.aoa_to_sheet([
+      ['이 파일은 현재 TASK 목록입니다.'],
+      ['수정해서 다시 업로드하면 TASK ID 기준으로 기존 TASK가 갱신됩니다 (새로 생기지 않음).'],
+      ['TASK ID 칸을 비우면 그 행은 신규로 등록됩니다. ID는 수정하지 마세요.'],
+      ['체크리스트는 문구가 같으면 완료 체크가 유지됩니다.'],
+    ])
+    note['!cols'] = [{ wch: 80 }]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, '입력')
+    XLSX.utils.book_append_sheet(wb, note, '안내')
+    XLSX.writeFile(wb, `TASK_목록_${new Date().toISOString().slice(0, 10)}.xlsx`, { compression: true })
   }
 
   const handleFile = async (file: File) => {
@@ -528,16 +548,33 @@ function BulkImportSection() {
 
   const register = () => {
     if (!preview) return
-    const { created, failures } = createFromDrafts(preview.drafts, (input) =>
-      store.createTask({
-        ...input,
-        checklist: input.checklist.map((c) => ({ id: newId(), text: c.text, done: false })),
-      }))
+    const { created, updated, failures } = applyDrafts(preview.drafts, {
+      existingIds: new Set(partTasks.map((t) => t.id)),
+      create: (input) =>
+        store.createTask({
+          ...input,
+          checklist: input.checklist.map((c) => ({ id: newId(), text: c.text, done: false })),
+        }),
+      // 갱신 — 내려받은 행의 TASK ID 기준. 체크리스트는 문구가 같으면 완료 체크 유지
+      update: (id, d) => {
+        const t = partTasks.find((x) => x.id === id)
+        if (!t) return { ok: false as const, error: 'TASK를 찾을 수 없습니다.' }
+        return store.updateTask(id, {
+          title: d.title, assigneeId: d.assigneeId,
+          startDate: d.startDate, endDate: d.endDate,
+          estimatedHours: d.estimatedHours, cycleType: d.cycleType,
+          description: d.description,
+          checklist: mergeChecklistTexts(t.checklist, d.checklist, newId),
+        })
+      },
+    })
     setPreview(null)
     if (fileRef.current) fileRef.current.value = ''
+    const done = [created > 0 && `${created}건 등록`, updated > 0 && `${updated}건 갱신`]
+      .filter(Boolean).join(' · ') || '반영할 변경 없음'
     setNote(failures.length === 0
-      ? { text: `${created}건을 등록했습니다.`, tone: 'ok' }
-      : { text: `${created}건 등록 · ${failures.length}건 실패 — ${failures.map((f) => `${f.rowNo}행: ${f.message}`).join(' / ')}`, tone: 'error' })
+      ? { text: `${done} 완료.`, tone: 'ok' }
+      : { text: `${done} · ${failures.length}건 실패 — ${failures.map((f) => `${f.rowNo}행: ${f.message}`).join(' / ')}`, tone: 'error' })
   }
 
   return (
@@ -546,9 +583,17 @@ function BulkImportSection() {
         양식을 내려받아 채운 뒤 업로드하면 TASK를 한 번에 등록합니다.
         상위TASK제목 열로 상위·하위도 묶을 수 있습니다.
       </p>
-      <button className="btn btn-ghost self-start" onClick={() => void downloadTemplate()}>
-        📥 엑셀 양식 내려받기
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn btn-ghost" onClick={() => void downloadTemplate()}>
+          📥 빈 양식 내려받기
+        </button>
+        <button className="btn btn-ghost" onClick={() => void downloadTasks()}>
+          📤 현재 TASK 엑셀 내려받기
+        </button>
+      </div>
+      <p className="text-xs leading-5 text-ink-faint">
+        내려받은 TASK 파일을 수정해 다시 올리면 <b>TASK ID 기준으로 갱신</b>됩니다 — 중복 등록되지 않습니다.
+      </p>
       <input
         ref={fileRef}
         type="file"
@@ -560,7 +605,8 @@ function BulkImportSection() {
       {preview && (
         <div className="flex flex-col gap-2 rounded-ctl border border-line bg-sunken/50 p-3 text-xs">
           <p className="m-0 font-semibold">
-            유효 {preview.drafts.length}건
+            신규 {preview.drafts.filter((d) => !d.taskId).length}건
+            · 갱신 {preview.drafts.filter((d) => d.taskId).length}건
             {preview.errors.length > 0 && <span className="text-risk-text"> · 오류 {preview.errors.length}건 (해당 행은 건너뜁니다)</span>}
           </p>
           {preview.errors.map((e) => (
@@ -571,7 +617,7 @@ function BulkImportSection() {
           ))}
           <div className="flex gap-2">
             <button className="btn btn-primary px-3 py-1" disabled={preview.drafts.length === 0} onClick={register}>
-              {preview.drafts.length}건 등록
+              {preview.drafts.length}건 반영
             </button>
             <button className="btn btn-ghost px-3 py-1"
               onClick={() => { setPreview(null); if (fileRef.current) fileRef.current.value = '' }}>취소</button>

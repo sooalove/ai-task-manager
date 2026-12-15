@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createFromDrafts, parseBulkRows, type BulkContext, type BulkCreateInput } from './bulkImport'
+import { applyDrafts, buildExportRows, mergeChecklistTexts, parseBulkRows, type BulkContext, type BulkCreateInput, type BulkTaskDraft } from './bulkImport'
 
 const CYCLE_LABELS = {
   SINGLE: '단일', DAILY: '매일', WEEKLY: '매주', MONTHLY: '매월',
@@ -104,32 +104,108 @@ describe('parseBulkRows — 상위/하위 구성', () => {
   })
 })
 
-describe('createFromDrafts — 상위 먼저 만들고 하위를 잇는다', () => {
+function io(over: Partial<Parameters<typeof applyDrafts>[1]> = {}) {
+  const created: BulkCreateInput[] = []
+  const updated: Array<{ id: string; draft: BulkTaskDraft }> = []
+  let n = 0
+  return {
+    created, updated,
+    api: {
+      create: (input: BulkCreateInput) => { created.push(input); n += 1; return { ok: true as const, id: `id${n}` } },
+      update: (id: string, draft: BulkTaskDraft) => { updated.push({ id, draft }); return { ok: true as const } },
+      existingIds: new Set<string>(),
+      ...over,
+    },
+  }
+}
+
+describe('applyDrafts — 신규는 상위 먼저 만들고 하위를 잇는다', () => {
   it('상위→하위 순서로 생성하며 parentTaskId를 연결한다', () => {
-    const calls: BulkCreateInput[] = []
-    let n = 0
-    const create = (input: BulkCreateInput) => {
-      calls.push(input)
-      n += 1
-      return { ok: true as const, id: `id${n}` }
-    }
+    const h = io()
     const { drafts } = parseBulkRows([
       row({ 제목: '정산서 작성', 상위TASK제목: '월 결산' }),
       row({ 제목: '월 결산', 담당자: '' }),
     ], CTX)
-    const result = createFromDrafts(drafts, create)
+    const result = applyDrafts(drafts, h.api)
     expect(result.created).toBe(2)
     expect(result.failures).toHaveLength(0)
-    expect(calls[0].title).toBe('월 결산') // 상위 먼저
-    expect(calls[1]).toMatchObject({ title: '정산서 작성', parentTaskId: 'id1' })
+    expect(h.created[0].title).toBe('월 결산') // 상위 먼저
+    expect(h.created[1]).toMatchObject({ title: '정산서 작성', parentTaskId: 'id1' })
   })
 
   it('생성 실패는 행 번호와 함께 모아 알려준다', () => {
-    const create = (input: BulkCreateInput) =>
-      input.title === '실패' ? { ok: false as const, error: '기간 오류' } : { ok: true as const, id: 'x' }
+    const h = io({
+      create: (input: BulkCreateInput) =>
+        input.title === '실패' ? { ok: false as const, error: '기간 오류' } : { ok: true as const, id: 'x' },
+    })
     const { drafts } = parseBulkRows([row({}), row({ 제목: '실패' })], CTX)
-    const result = createFromDrafts(drafts, create)
+    const result = applyDrafts(drafts, h.api)
     expect(result.created).toBe(1)
     expect(result.failures[0]).toMatchObject({ rowNo: 3, message: '기간 오류' })
+  })
+})
+
+describe('applyDrafts — TASK ID가 있으면 갱신 (중복 등록 방지)', () => {
+  it('내려받은 행을 다시 올리면 새로 만들지 않고 갱신한다', () => {
+    const h = io({ existingIds: new Set(['t-ex']) })
+    const { drafts } = parseBulkRows([row({ 'TASK ID': 't-ex', 제목: '데이터 추출 v2' })], CTX)
+    const result = applyDrafts(drafts, h.api)
+    expect(result.created).toBe(0)
+    expect(result.updated).toBe(1)
+    expect(h.created).toHaveLength(0)
+    expect(h.updated[0].id).toBe('t-ex')
+    expect(h.updated[0].draft.title).toBe('데이터 추출 v2')
+  })
+
+  it('모르는 TASK ID는 실패로 알린다 (삭제된 TASK 부활 방지)', () => {
+    const h = io()
+    const { drafts } = parseBulkRows([row({ 'TASK ID': 'ghost' })], CTX)
+    const result = applyDrafts(drafts, h.api)
+    expect(result.updated).toBe(0)
+    expect(result.failures[0].message).toContain('TASK ID')
+  })
+
+  it('신규 하위가 TASK ID 있는 상위 행을 가리키면 그 ID로 바로 잇는다', () => {
+    const h = io({ existingIds: new Set(['p1']) })
+    const { drafts } = parseBulkRows([
+      row({ 'TASK ID': 'p1', 제목: '월 결산', 담당자: '' }),
+      row({ 제목: '새 하위', 상위TASK제목: '월 결산' }),
+    ], CTX)
+    const result = applyDrafts(drafts, h.api)
+    expect(result.updated).toBe(1)
+    expect(result.created).toBe(1)
+    expect(h.created[0]).toMatchObject({ title: '새 하위', parentTaskId: 'p1' })
+  })
+})
+
+describe('buildExportRows — 현재 TASK를 양식과 같은 열로 내보낸다', () => {
+  const tasks = [
+    { id: 'p1', title: '월 결산', assigneeId: undefined, parentTaskId: undefined, cycleType: 'MONTHLY',
+      startDate: '2026-12-14', endDate: '2026-12-18', estimatedHours: 8, checklist: [], description: '상위 설명' },
+    { id: 'c1', title: '정산서 작성', assigneeId: 'm1', parentTaskId: 'p1', cycleType: 'MONTHLY',
+      startDate: '2026-12-14', endDate: '2026-12-16', estimatedHours: 4,
+      checklist: [{ id: 'k1', text: '전표 마감', done: true }, { id: 'k2', text: '초안', done: false }], description: undefined },
+    { id: 's1', title: '단건 보고', assigneeId: 'm2', parentTaskId: undefined, cycleType: 'SINGLE',
+      startDate: '2026-12-15', endDate: '2026-12-15', estimatedHours: 2, checklist: [], description: undefined },
+  ]
+  it('상위 다음에 하위가 오고, 담당자 이름·주기 라벨·상위 제목·TASK ID가 실린다', () => {
+    const rows = buildExportRows(tasks as never, CTX)
+    expect(rows[0]).toMatchObject({ 'TASK ID': 'p1', 제목: '월 결산', 담당자: '', 업무주기: '매월', 상위TASK제목: '' })
+    expect(rows[1]).toMatchObject({ 'TASK ID': 'c1', 담당자: '박대리', 상위TASK제목: '월 결산', 체크리스트: '전표 마감; 초안' })
+    expect(rows[2]).toMatchObject({ 'TASK ID': 's1', 담당자: '최사원', 업무주기: '단일' })
+  })
+})
+
+describe('mergeChecklistTexts — 갱신 시 완료 체크 보존', () => {
+  it('같은 문구는 done을 유지하고, 새 문구는 추가, 빠진 문구는 제거', () => {
+    const existing = [
+      { id: 'a', text: '전표 마감', done: true },
+      { id: 'b', text: '없어질 항목', done: false },
+    ]
+    const merged = mergeChecklistTexts(existing, ['전표 마감', '새 항목'], () => 'new-id')
+    expect(merged).toEqual([
+      { id: 'a', text: '전표 마감', done: true },
+      { id: 'new-id', text: '새 항목', done: false },
+    ])
   })
 })

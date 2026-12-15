@@ -17,6 +17,8 @@ export interface BulkContext {
 
 export interface BulkTaskDraft {
   rowNo: number
+  /** 내려받은 행의 원본 TASK — 있으면 신규가 아니라 갱신한다 (중복 등록 방지) */
+  taskId?: ID
   title: string
   assigneeId?: ID
   startDate: string
@@ -66,6 +68,7 @@ export function parseBulkRows(rows: Array<Record<string, unknown>>, ctx: BulkCon
 
     const title = titles[i]
     if (!title) { fail('제목이 비어 있습니다.'); return }
+    const taskId = String(r['TASK ID'] ?? '').trim() || undefined
 
     const startDate = toDateISO(r['시작일'])
     if (!startDate) { fail('시작일이 없거나 형식이 잘못됐습니다 (예: 2026-12-14).'); return }
@@ -102,7 +105,7 @@ export function parseBulkRows(rows: Array<Record<string, unknown>>, ctx: BulkCon
         fail(`상위TASK제목 '${parentTitle}'이 파일 안에 없습니다. 상위 행도 함께 넣어 주세요.`)
         return
       }
-      if (!assigneeId) { fail('하위 TASK는 담당자가 필요합니다.'); return }
+      if (!assigneeId && !taskId) { fail('하위 TASK는 담당자가 필요합니다.'); return }
     }
     if (!assigneeId) warn('담당자가 없어 미배정으로 등록됩니다.')
 
@@ -112,7 +115,7 @@ export function parseBulkRows(rows: Array<Record<string, unknown>>, ctx: BulkCon
       .filter(Boolean)
     const description = String(r['상세내용'] ?? '').trim() || undefined
 
-    drafts.push({ rowNo, title, assigneeId, startDate, endDate, estimatedHours, cycleType, parentTitle, checklist, description })
+    drafts.push({ rowNo, taskId, title, assigneeId, startDate, endDate, estimatedHours, cycleType, parentTitle, checklist, description })
   })
 
   return { drafts, errors, warnings }
@@ -131,30 +134,110 @@ export interface BulkCreateInput {
   description?: string
 }
 
-/** 초안을 실제 생성 — 상위(다른 행이 참조하는 제목)를 먼저 만들고 하위를 잇는다 */
-export function createFromDrafts(
+export interface ApplyIO {
+  create: (input: BulkCreateInput) => { ok: true; id: ID } | { ok: false; error: string }
+  /** TASK ID가 있는 행의 갱신 — 패치 구성(체크리스트 병합 등)은 호출자가 한다 */
+  update: (id: ID, draft: BulkTaskDraft) => { ok: true } | { ok: false; error: string }
+  /** 지금 존재하는 TASK id — 모르는 ID로는 갱신하지 않는다 (삭제된 TASK 부활 방지) */
+  existingIds: Set<ID>
+}
+
+/**
+ * 초안 적용 — TASK ID가 있으면 갱신, 없으면 신규.
+ * 신규는 상위(다른 행이 참조하는 제목)를 먼저 만들고 하위를 잇는다.
+ */
+export function applyDrafts(
   drafts: BulkTaskDraft[],
-  create: (input: BulkCreateInput) => { ok: true; id: ID } | { ok: false; error: string },
-): { created: number; failures: RowNote[] } {
+  io: ApplyIO,
+): { created: number; updated: number; failures: RowNote[] } {
   const failures: RowNote[] = []
   let created = 0
+  let updated = 0
   const idByTitle = new Map<string, ID>()
+
+  // 갱신 먼저 — 내려받은 상위 행의 ID가 신규 하위의 연결 대상이 된다
+  for (const d of drafts.filter((x) => x.taskId)) {
+    if (!io.existingIds.has(d.taskId!)) {
+      failures.push({ rowNo: d.rowNo, message: `TASK ID '${d.taskId}'를 찾을 수 없습니다. 이미 삭제됐다면 ID 칸을 비워 신규로 등록하세요.` })
+      continue
+    }
+    const r = io.update(d.taskId!, d)
+    if (r.ok) { updated += 1; idByTitle.set(d.title, d.taskId!) }
+    else failures.push({ rowNo: d.rowNo, message: r.error })
+  }
+
   const toInput = (d: BulkTaskDraft, parentTaskId?: ID): BulkCreateInput => ({
     title: d.title, cycleType: d.cycleType, assigneeId: d.assigneeId, parentTaskId,
     startDate: d.startDate, endDate: d.endDate, estimatedHours: d.estimatedHours,
     progress: 0, checklist: d.checklist.map((text) => ({ text })), description: d.description,
   })
-  for (const d of drafts.filter((x) => !x.parentTitle)) {
-    const r = create(toInput(d))
+  const news = drafts.filter((x) => !x.taskId)
+  for (const d of news.filter((x) => !x.parentTitle)) {
+    const r = io.create(toInput(d))
     if (r.ok) { created += 1; idByTitle.set(d.title, r.id) }
     else failures.push({ rowNo: d.rowNo, message: r.error })
   }
-  for (const d of drafts.filter((x) => x.parentTitle)) {
+  for (const d of news.filter((x) => x.parentTitle)) {
     const parentId = idByTitle.get(d.parentTitle!)
     if (!parentId) { failures.push({ rowNo: d.rowNo, message: `상위 '${d.parentTitle}' 생성이 실패해 함께 건너뜁니다.` }); continue }
-    const r = create(toInput(d, parentId))
+    const r = io.create(toInput(d, parentId))
     if (r.ok) created += 1
     else failures.push({ rowNo: d.rowNo, message: r.error })
   }
-  return { created, failures }
+  return { created, updated, failures }
+}
+
+export const EXPORT_HEADERS = ['TASK ID', ...BULK_HEADERS] as const
+
+interface ExportableTask {
+  id: ID
+  title: string
+  assigneeId?: ID
+  parentTaskId?: ID
+  cycleType: CycleType
+  startDate: string
+  endDate: string
+  estimatedHours: number
+  checklist: Array<{ text: string; done: boolean }>
+  description?: string
+}
+
+/** 현재 TASK를 양식과 같은 열로 — 다시 올리면 TASK ID 기준으로 갱신된다 */
+export function buildExportRows(tasks: ExportableTask[], ctx: BulkContext): Array<Record<string, string | number>> {
+  const nameOf = (id?: ID) => ctx.members.find((m) => m.id === id)?.name ?? ''
+  const byId = new Map(tasks.map((t) => [t.id, t]))
+  const toRow = (t: ExportableTask): Record<string, string | number> => ({
+    'TASK ID': t.id,
+    제목: t.title,
+    담당자: nameOf(t.assigneeId),
+    시작일: t.startDate,
+    마감일: t.endDate,
+    예상공수: t.estimatedHours,
+    업무주기: ctx.cycleLabels[t.cycleType] ?? '',
+    상위TASK제목: t.parentTaskId ? byId.get(t.parentTaskId)?.title ?? '' : '',
+    체크리스트: t.checklist.map((c) => c.text).join('; '),
+    상세내용: t.description ?? '',
+  })
+  // 상위 바로 아래에 하위를 붙여 사람이 읽기 좋은 순서로
+  const rows: Array<Record<string, string | number>> = []
+  const children = (pid: ID) => tasks
+    .filter((t) => t.parentTaskId === pid)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))
+  for (const t of tasks.filter((x) => !x.parentTaskId)) {
+    rows.push(toRow(t))
+    for (const c of children(t.id)) rows.push(toRow(c))
+  }
+  return rows
+}
+
+/** 갱신 시 체크리스트 병합 — 같은 문구는 완료 체크를 유지한다 */
+export function mergeChecklistTexts(
+  existing: Array<{ id: ID; text: string; done: boolean }>,
+  texts: string[],
+  makeId: () => ID,
+): Array<{ id: ID; text: string; done: boolean }> {
+  return texts.map((text) => {
+    const kept = existing.find((c) => c.text === text)
+    return kept ?? { id: makeId(), text, done: false }
+  })
 }
