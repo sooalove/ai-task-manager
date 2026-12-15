@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest'
+import { createFromDrafts, parseBulkRows, type BulkContext, type BulkCreateInput } from './bulkImport'
+
+const CYCLE_LABELS = {
+  SINGLE: '단일', DAILY: '매일', WEEKLY: '매주', MONTHLY: '매월',
+  QUARTERLY: '분기', SEMI_ANNUAL: '반기', ANNUAL: '매년', ONGOING: '상시',
+} as const
+
+const CTX: BulkContext = {
+  members: [
+    { id: 'm1', name: '박대리', employeeNo: '100002' },
+    { id: 'm2', name: '최사원', employeeNo: '100003' },
+  ],
+  cycleLabels: CYCLE_LABELS,
+}
+
+const row = (over: Record<string, unknown>) => ({
+  제목: '데이터 추출', 담당자: '박대리', 시작일: '2026-12-14', 마감일: '2026-12-15',
+  예상공수: 4, 업무주기: '단일', 상위TASK제목: '', 체크리스트: '', 상세내용: '',
+  ...over,
+})
+
+describe('parseBulkRows — 기본 변환', () => {
+  it('정상 행을 등록 초안으로 바꾼다', () => {
+    const { drafts, errors } = parseBulkRows([row({ 체크리스트: '권한 신청; 쿼리 작성', 상세내용: '# 메모' })], CTX)
+    expect(errors).toHaveLength(0)
+    expect(drafts[0]).toMatchObject({
+      rowNo: 2, title: '데이터 추출', assigneeId: 'm1',
+      startDate: '2026-12-14', endDate: '2026-12-15',
+      estimatedHours: 4, cycleType: 'SINGLE',
+      checklist: ['권한 신청', '쿼리 작성'], description: '# 메모',
+    })
+  })
+
+  it('제목이 없으면 오류', () => {
+    const { drafts, errors } = parseBulkRows([row({ 제목: ' ' })], CTX)
+    expect(drafts).toHaveLength(0)
+    expect(errors[0]).toMatchObject({ rowNo: 2 })
+    expect(errors[0].message).toContain('제목')
+  })
+
+  it('날짜는 Date 객체·구분자 변형도 받아들이고, 마감일이 없으면 시작일과 같게', () => {
+    const { drafts } = parseBulkRows([
+      row({ 시작일: new Date(2026, 11, 14), 마감일: '' }),
+      row({ 제목: '둘째', 시작일: '2026.12.16', 마감일: '2026/12/17' }),
+    ], CTX)
+    expect(drafts[0]).toMatchObject({ startDate: '2026-12-14', endDate: '2026-12-14' })
+    expect(drafts[1]).toMatchObject({ startDate: '2026-12-16', endDate: '2026-12-17' })
+  })
+
+  it('마감일이 시작일보다 빠르면 오류', () => {
+    const { errors } = parseBulkRows([row({ 마감일: '2026-12-10' })], CTX)
+    expect(errors[0].message).toContain('마감일')
+  })
+
+  it('담당자는 이름 또는 사번으로 찾고, 모르는 이름이면 오류', () => {
+    const ok = parseBulkRows([row({ 담당자: '100003' })], CTX)
+    expect(ok.drafts[0].assigneeId).toBe('m2')
+    const bad = parseBulkRows([row({ 담당자: '김없음' })], CTX)
+    expect(bad.errors[0].message).toContain('담당자')
+  })
+
+  it('담당자가 비면 미배정으로 두고 경고만 남긴다', () => {
+    const { drafts, errors, warnings } = parseBulkRows([row({ 담당자: '' })], CTX)
+    expect(errors).toHaveLength(0)
+    expect(drafts[0].assigneeId).toBeUndefined()
+    expect(warnings[0].message).toContain('미배정')
+  })
+
+  it('업무주기는 라벨로 받고, 비면 단일, 모르는 값은 오류', () => {
+    expect(parseBulkRows([row({ 업무주기: '매주' })], CTX).drafts[0].cycleType).toBe('WEEKLY')
+    expect(parseBulkRows([row({ 업무주기: '' })], CTX).drafts[0].cycleType).toBe('SINGLE')
+    expect(parseBulkRows([row({ 업무주기: '격주' })], CTX).errors[0].message).toContain('업무주기')
+  })
+
+  it('예상공수가 비거나 0이면 1h로 두고 경고', () => {
+    const { drafts, warnings } = parseBulkRows([row({ 예상공수: '' })], CTX)
+    expect(drafts[0].estimatedHours).toBe(1)
+    expect(warnings.some((w) => w.message.includes('공수'))).toBe(true)
+  })
+})
+
+describe('parseBulkRows — 상위/하위 구성', () => {
+  it('상위TASK제목이 파일 안의 다른 행을 가리키면 하위로 연결된다', () => {
+    const { drafts, errors } = parseBulkRows([
+      row({ 제목: '월 결산', 담당자: '' }),
+      row({ 제목: '정산서 작성', 상위TASK제목: '월 결산' }),
+    ], CTX)
+    expect(errors).toHaveLength(0)
+    expect(drafts[1].parentTitle).toBe('월 결산')
+  })
+
+  it('파일 안에 없는 상위 제목이면 오류', () => {
+    const { errors } = parseBulkRows([row({ 상위TASK제목: '없는 상위' })], CTX)
+    expect(errors[0].message).toContain('상위')
+  })
+
+  it('하위 행에 담당자가 없으면 오류 (하위는 담당자 필수)', () => {
+    const { errors } = parseBulkRows([
+      row({ 제목: '월 결산', 담당자: '' }),
+      row({ 제목: '정산서 작성', 담당자: '', 상위TASK제목: '월 결산' }),
+    ], CTX)
+    expect(errors[0].message).toContain('담당자')
+  })
+})
+
+describe('createFromDrafts — 상위 먼저 만들고 하위를 잇는다', () => {
+  it('상위→하위 순서로 생성하며 parentTaskId를 연결한다', () => {
+    const calls: BulkCreateInput[] = []
+    let n = 0
+    const create = (input: BulkCreateInput) => {
+      calls.push(input)
+      n += 1
+      return { ok: true as const, id: `id${n}` }
+    }
+    const { drafts } = parseBulkRows([
+      row({ 제목: '정산서 작성', 상위TASK제목: '월 결산' }),
+      row({ 제목: '월 결산', 담당자: '' }),
+    ], CTX)
+    const result = createFromDrafts(drafts, create)
+    expect(result.created).toBe(2)
+    expect(result.failures).toHaveLength(0)
+    expect(calls[0].title).toBe('월 결산') // 상위 먼저
+    expect(calls[1]).toMatchObject({ title: '정산서 작성', parentTaskId: 'id1' })
+  })
+
+  it('생성 실패는 행 번호와 함께 모아 알려준다', () => {
+    const create = (input: BulkCreateInput) =>
+      input.title === '실패' ? { ok: false as const, error: '기간 오류' } : { ok: true as const, id: 'x' }
+    const { drafts } = parseBulkRows([row({}), row({ 제목: '실패' })], CTX)
+    const result = createFromDrafts(drafts, create)
+    expect(result.created).toBe(1)
+    expect(result.failures[0]).toMatchObject({ rowNo: 3, message: '기간 오류' })
+  })
+})

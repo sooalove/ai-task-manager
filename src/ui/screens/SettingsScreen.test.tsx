@@ -247,3 +247,18 @@ describe('신규 TASK 기본 양식', () => {
     expect(s.taskDescriptionTemplate).toBe('# 배경\n\n# 확인 사항')
   })
 })
+
+describe('엑셀 대량 등록', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => cleanup())
+
+  it('양식 내려받기와 파일 업로드 입력이 있다', () => {
+    loginAs('김파트장')
+    render(<SettingsScreen />)
+    expect(screen.getByText('엑셀 대량 등록')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /엑셀 양식 내려받기/ })).toBeInTheDocument()
+    expect(screen.getByLabelText('엑셀 파일 선택')).toBeInTheDocument()
+  })
+})

@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { CycleType } from '../../types'
 import { CYCLE_TYPES } from '../../types'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { CYCLE_LABEL } from '../format'
+import { BULK_HEADERS, createFromDrafts, parseBulkRows, type BulkParseResult } from '../../domain/bulkImport'
+import { newId } from '../../domain/uid'
 import { MarkdownField } from '../markdown/MarkdownField'
 import { isServerMode, serverAddMember, serverSetEmployeeNo, serverSetPassword } from '../../data/backend'
 
@@ -347,6 +349,8 @@ export function SettingsScreen() {
 
       <CustomFieldsSection />
 
+      <BulkImportSection />
+
       <Section title="데이터 백업">
         <button className="btn btn-ghost self-start"
           onClick={() => {
@@ -467,6 +471,114 @@ function CustomFieldsSection() {
           + 속성 추가
         </button>
       )}
+    </Section>
+  )
+}
+
+/** 엑셀 대량 등록 — 양식 내려받기 → 채워서 업로드 → 검증 미리보기 → 일괄 생성 */
+function BulkImportSection() {
+  const store = useAppStore()
+  const { members } = partData(store.data)
+  const [preview, setPreview] = useState<BulkParseResult | null>(null)
+  const [note, setNote] = useState<Note>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const downloadTemplate = async () => {
+    const XLSX = await import('xlsx') // 쓸 때만 로드 — 초기 번들을 무겁게 하지 않는다
+    const sample = members[0]?.name ?? '홍길동'
+    const input = XLSX.utils.aoa_to_sheet([
+      [...BULK_HEADERS],
+      ['월 결산', '', '2026-12-14', '2026-12-18', 8, '매월', '', '', '하위가 이 제목을 상위TASK제목에 적으면 묶입니다'],
+      ['정산서 작성', sample, '2026-12-14', '2026-12-16', 4, '매월', '월 결산', '전표 마감; 정산서 초안', '# 참고\n- 마크다운 지원'],
+    ])
+    input['!cols'] = [22, 10, 12, 12, 9, 9, 16, 28, 36].map((wch) => ({ wch }))
+    const guide = XLSX.utils.aoa_to_sheet([
+      ['항목', '작성 방법'],
+      ['제목', '필수. 파트 안에서 알아볼 수 있는 이름'],
+      ['담당자', '구성원 이름 또는 사번 6자리. 비우면 미배정 (하위 TASK는 필수)'],
+      ['시작일/마감일', 'YYYY-MM-DD. 마감일을 비우면 시작일과 같게'],
+      ['예상공수', '숫자(h). 비우면 1'],
+      ['업무주기', Object.values(CYCLE_LABEL).join(' / ') + ' — 비우면 단일'],
+      ['상위TASK제목', '같은 파일 안 다른 행의 제목을 적으면 그 TASK의 하위로 등록'],
+      ['체크리스트', '세미콜론(;)으로 구분'],
+      ['상세내용', '마크다운 지원'],
+      [],
+      ['구성원', members.map((m) => m.name).join(', ')],
+    ])
+    guide['!cols'] = [{ wch: 14 }, { wch: 70 }]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, input, '입력')
+    XLSX.utils.book_append_sheet(wb, guide, '작성 안내')
+    XLSX.writeFile(wb, 'TASK_대량등록_양식.xlsx', { compression: true })
+  }
+
+  const handleFile = async (file: File) => {
+    try {
+      const XLSX = await import('xlsx')
+      const wb = XLSX.read(await file.arrayBuffer(), { cellDates: true })
+      const ws = wb.Sheets[wb.SheetNames[0]]
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' })
+      setNote(null)
+      setPreview(parseBulkRows(rows, { members, cycleLabels: CYCLE_LABEL }))
+    } catch {
+      setPreview(null)
+      setNote({ text: '파일을 읽지 못했습니다. 내려받은 양식(.xlsx)에 입력했는지 확인하세요.', tone: 'error' })
+    }
+  }
+
+  const register = () => {
+    if (!preview) return
+    const { created, failures } = createFromDrafts(preview.drafts, (input) =>
+      store.createTask({
+        ...input,
+        checklist: input.checklist.map((c) => ({ id: newId(), text: c.text, done: false })),
+      }))
+    setPreview(null)
+    if (fileRef.current) fileRef.current.value = ''
+    setNote(failures.length === 0
+      ? { text: `${created}건을 등록했습니다.`, tone: 'ok' }
+      : { text: `${created}건 등록 · ${failures.length}건 실패 — ${failures.map((f) => `${f.rowNo}행: ${f.message}`).join(' / ')}`, tone: 'error' })
+  }
+
+  return (
+    <Section title="엑셀 대량 등록">
+      <p className="text-xs leading-5 text-ink-faint">
+        양식을 내려받아 채운 뒤 업로드하면 TASK를 한 번에 등록합니다.
+        상위TASK제목 열로 상위·하위도 묶을 수 있습니다.
+      </p>
+      <button className="btn btn-ghost self-start" onClick={() => void downloadTemplate()}>
+        📥 엑셀 양식 내려받기
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".xlsx"
+        aria-label="엑셀 파일 선택"
+        className="text-xs"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void handleFile(f) }}
+      />
+      {preview && (
+        <div className="flex flex-col gap-2 rounded-ctl border border-line bg-sunken/50 p-3 text-xs">
+          <p className="m-0 font-semibold">
+            유효 {preview.drafts.length}건
+            {preview.errors.length > 0 && <span className="text-risk-text"> · 오류 {preview.errors.length}건 (해당 행은 건너뜁니다)</span>}
+          </p>
+          {preview.errors.map((e) => (
+            <p key={`e${e.rowNo}-${e.message}`} className="m-0 text-risk-text">⚠ {e.rowNo}행: {e.message}</p>
+          ))}
+          {preview.warnings.map((w) => (
+            <p key={`w${w.rowNo}-${w.message}`} className="m-0 text-ink-soft">· {w.rowNo}행: {w.message}</p>
+          ))}
+          <div className="flex gap-2">
+            <button className="btn btn-primary px-3 py-1" disabled={preview.drafts.length === 0} onClick={register}>
+              {preview.drafts.length}건 등록
+            </button>
+            <button className="btn btn-ghost px-3 py-1"
+              onClick={() => { setPreview(null); if (fileRef.current) fileRef.current.value = '' }}>취소</button>
+          </div>
+        </div>
+      )}
+      <Notice note={note} />
     </Section>
   )
 }
