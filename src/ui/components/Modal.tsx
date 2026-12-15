@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 export function Modal({ title, onClose, children, footer }: {
   title: string
@@ -49,7 +50,9 @@ export function Modal({ title, onClose, children, footer }: {
     target?.focus()
   }, [])
 
-  return (
+  // 포털: 트리거가 어디에 있든(backdrop-filter가 걸린 헤더 안이라도) 오버레이는
+  // 항상 뷰포트 기준이어야 한다 — fixed는 filter/transform 조상에 갇힌다
+  return createPortal(
     <div
       className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4 backdrop-blur-[2px]"
       onClick={onClose}
@@ -79,6 +82,7 @@ export function Modal({ title, onClose, children, footer }: {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

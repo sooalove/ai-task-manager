@@ -191,3 +191,15 @@ describe('게시판 닫기 접근성', () => {
     expect(screen.queryByText('개선 요청 게시판')).toBeNull()
   })
 })
+
+describe('모달 포털', () => {
+  afterEach(() => cleanup())
+
+  it('모달은 버튼이 어디에 있든 문서 최상위(body)에 뜬다 — 헤더 backdrop-blur에 갇히지 않게', () => {
+    seedAs('박대리')
+    const { container } = render(<FeedbackWidget />)
+    openBoard()
+    const dialog = screen.getByRole('dialog', { name: '개선 요청 게시판' })
+    expect(container.contains(dialog)).toBe(false) // 포털 — 트리거 위치와 분리
+  })
+})
