@@ -41,10 +41,14 @@ export default function App() {
     <div className="min-h-screen">
       <header className="sticky top-0 z-40 border-b border-line bg-surface/90 backdrop-blur">
         <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 lg:px-6">
-          <div className="flex items-end gap-2.5">
-            <BrandMark size={34} className="self-center" />
-            <h1 className="text-[26px] font-bold leading-none tracking-tight">합(HAP)</h1>
-            <span className="hidden pb-px text-sm leading-none text-ink-soft lg:inline">사람 사이의 합. 일정의 합계. 힘을 합치다.</span>
+          <div className="flex items-center gap-2.5">
+            <BrandMark size={34} />
+            <div className="flex items-baseline gap-2">
+              <h1 className="font-brand text-[26px] font-extrabold leading-none tracking-[-0.02em]">
+                합<span className="text-[16px] font-bold text-ink-soft">(HAP)</span>
+              </h1>
+              <span className="hidden text-sm leading-none text-ink-soft lg:inline">사람 사이의 합. 일정의 합계. 힘을 합치다.</span>
+            </div>
           </div>
           <nav className="flex gap-1">
             {NAV.map(([key, label]) => (
