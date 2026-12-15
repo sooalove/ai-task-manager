@@ -40,8 +40,8 @@ export function ServerLoginScreen({ empty, onReady }: { empty: boolean; onReady:
       <div className="animate-pop-in flex flex-col items-center gap-3 text-center">
         <BrandMark size={60} className="drop-shadow-sm" />
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">합</h1>
-          <p className="mt-1 text-sm text-ink-soft">합(HAP) 사람 사이의 합. 일정의 합계. 힘을 합치다.</p>
+          <h1 className="text-2xl font-bold tracking-tight">합(HAP)</h1>
+          <p className="mt-1 text-[15px] text-ink-soft">사람 사이의 합. 일정의 합계. 힘을 합치다.</p>
           <p className="mt-1.5 text-sm text-ink-soft">{caption}</p>
         </div>
       </div>
