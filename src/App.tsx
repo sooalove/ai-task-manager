@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useAppStore } from './store/useAppStore'
-import { LoginScreen } from './ui/LoginScreen'
 import { BrandMark } from './ui/components/BrandMark'
 import { MyDashboard } from './ui/screens/MyDashboard'
 import { PartOverview } from './ui/screens/PartOverview'
@@ -17,51 +16,9 @@ const NAV = [
 ] as const
 type Screen = (typeof NAV)[number][0]
 
-function RecoveryScreen() {
+export default function App() {
   const store = useAppStore()
-  const [importText, setImportText] = useState('')
-  const [notice, setNotice] = useState<string | null>(null)
-  return (
-    <div className="paper-grid flex min-h-screen flex-col items-center justify-center gap-6 p-4">
-      <div className="flex items-center gap-3">
-        <BrandMark size={32} />
-        <h1 className="text-xl font-bold tracking-tight">업무 일정·리소스 관리</h1>
-      </div>
-      <div className="ui-card flex w-full max-w-md flex-col gap-3 border-risk/30 p-5 text-sm shadow-raise">
-        <p className="font-semibold text-risk-text">
-          저장된 데이터를 읽지 못했습니다. 백업 JSON을 붙여넣어 복구하거나, 데모 데이터로 초기화하세요.
-        </p>
-        <textarea
-          className="field text-xs"
-          rows={4}
-          placeholder="백업 JSON 붙여넣기"
-          value={importText}
-          onChange={(e) => setImportText(e.target.value)}
-        />
-        <div className="flex gap-2">
-          <button
-            className="btn btn-ghost"
-            onClick={() => {
-              const r = store.importData(importText)
-              if (!r.ok) setNotice(r.error)
-            }}
-          >가져오기</button>
-          <button
-            className="btn btn-danger"
-            onClick={() => {
-              if (window.confirm('저장된 내용을 버리고 데모 데이터로 초기화할까요?')) store.resetData()
-            }}
-          >데모 데이터로 초기화</button>
-        </div>
-        {notice && <p className="text-xs text-risk-text">{notice}</p>}
-      </div>
-    </div>
-  )
-}
-
-export default function App({ serverMode = false }: { serverMode?: boolean } = {}) {
-  const store = useAppStore()
-  const { data, loadError } = store
+  const { data } = store
   const [screen, setScreen] = useState<Screen>('my')
 
   const me = data.members.find((m) => m.id === data.loggedInMemberId)
@@ -76,9 +33,8 @@ export default function App({ serverMode = false }: { serverMode?: boolean } = {
   }
   const myPart = data.parts.find((p) => p.id === me?.partId)
 
-  if (loadError) return <RecoveryScreen /> // 손상 복구는 로그인 게이트보다 먼저
-  // 서버 모드의 로그인은 Bootstrap이 맡는다 (여기서는 전환 순간만 비운다)
-  if (!me) return serverMode ? null : <LoginScreen />
+  // 로그인은 Bootstrap(서버 로그인)이 맡는다 — 여기서는 전환 순간만 비운다
+  if (!me) return null
 
   return (
     <div className="min-h-screen">

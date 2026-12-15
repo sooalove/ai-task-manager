@@ -11,6 +11,7 @@ import { Badge } from './components/Badge'
 import { Modal } from './components/Modal'
 import { MarkdownField } from './markdown/MarkdownField'
 import { fmtH, todayISO } from './format'
+import { newId as makeId } from '../domain/uid'
 
 export type TaskModalState =
   | { mode: 'create'; parentTaskId?: ID; prefill?: Partial<TaskInput> }
@@ -200,7 +201,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
     setPrerequisites(tpl.prerequisites ?? '')
     setCycleType(tpl.cycleType)
     setEstimatedHours(tpl.estimatedHours)
-    setChecklist(tpl.checklist.map((c) => ({ id: crypto.randomUUID(), text: c.text, done: false })))
+    setChecklist(tpl.checklist.map((c) => ({ id: makeId(), text: c.text, done: false })))
     if (tpl.defaultAssigneeId) {
       setAssigneeId(tpl.defaultAssigneeId)
       setSelectedAssignees([tpl.defaultAssigneeId])
@@ -210,13 +211,13 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       setRepeatOn(false) // 하위 구성과 반복 설정은 상호배타
       setSelectedAssignees([]) // 담당은 하위에서 정한다
       setChildRows(tpl.children.map((c) => ({
-        key: crypto.randomUUID(),
+        key: makeId(),
         title: c.title,
         assigneeIds: [c.defaultAssigneeId ?? tpl.defaultAssigneeId ?? ''].filter(Boolean),
         startDate: '',
         endDate: '',
         estimatedHours: c.estimatedHours,
-        checklist: c.checklist.map((i) => ({ id: crypto.randomUUID(), text: i.text, done: false })),
+        checklist: c.checklist.map((i) => ({ id: makeId(), text: i.text, done: false })),
       })))
     } else {
       setChildRows([])
@@ -226,7 +227,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   const addChildRow = () => {
     setRepeatOn(false) // 하위 구성과 반복 설정은 상호배타
     setChildRows((rows) => [...rows, {
-      key: crypto.randomUUID(),
+      key: makeId(),
       title: '',
       assigneeIds: [store.data.loggedInMemberId ?? store.data.currentMemberId ?? ''].filter(Boolean),
       startDate,
@@ -244,7 +245,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
     const text = (childNewItem[key] ?? '').trim()
     if (!text) return
     setChildRows((rows) => rows.map((r) => (r.key === key
-      ? { ...r, checklist: [...(r.checklist ?? []), { id: crypto.randomUUID(), text, done: false }] }
+      ? { ...r, checklist: [...(r.checklist ?? []), { id: makeId(), text, done: false }] }
       : r)))
     setChildNewItem((prev) => ({ ...prev, [key]: '' }))
   }
@@ -340,7 +341,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
         endDate: editing.endDate,
         estimatedHours: editing.estimatedHours,
         progress: 0,
-        checklist: editing.checklist.map((c) => ({ id: crypto.randomUUID(), text: c.text, done: false })),
+        checklist: editing.checklist.map((c) => ({ id: makeId(), text: c.text, done: false })),
       },
     })
   }
@@ -641,7 +642,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
                   value={newItem} onChange={(e) => setNewItem(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && newItem.trim()) {
-                      setChecklist([...checklist, { id: crypto.randomUUID(), text: newItem.trim(), done: false }])
+                      setChecklist([...checklist, { id: makeId(), text: newItem.trim(), done: false }])
                       setNewItem('')
                     }
                   }}
@@ -650,7 +651,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
                   className="btn btn-ghost"
                   onClick={() => {
                     if (!newItem.trim()) return
-                    setChecklist([...checklist, { id: crypto.randomUUID(), text: newItem.trim(), done: false }])
+                    setChecklist([...checklist, { id: makeId(), text: newItem.trim(), done: false }])
                     setNewItem('')
                   }}
                 >추가</button>

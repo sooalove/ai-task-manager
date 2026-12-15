@@ -1,8 +1,8 @@
 import { format } from 'date-fns'
 import { create } from 'zustand'
 import type { AppData, Repository } from '../data/repository'
-import { CorruptDataError, defaultSettings, emptyData } from '../data/repository'
-import { exportJson, importJson, LocalStorageRepository } from '../data/localStorageRepository'
+import { CorruptDataError, defaultSettings, emptyData, MemoryRepository } from '../data/repository'
+import { exportJson, importJson } from '../data/localStorageRepository'
 import { hashPassword } from '../data/auth'
 import { initialPasswordFor, validateEmployeeNo, validateNewPassword } from '../domain/employee'
 import { makeSeed } from '../data/seed'
@@ -10,6 +10,7 @@ import { leafProgress } from '../domain/progress'
 import { instantiateTemplate, nextPeriod, refineTemplate, type Period, seriesOccurrences } from '../domain/recurrence'
 import { divideHours, splitPeriod } from '../domain/effort'
 import { validateFieldDef } from '../domain/customFields'
+import { newId as makeId } from '../domain/uid'
 import type {
   CapacityLabel, ChecklistItem, CustomField, CycleType, FeedbackCategory, FeedbackPost,
   FeedbackReply, FeedbackStatus, ID, Member,
@@ -187,7 +188,7 @@ export interface AppStore {
 export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
   let repo = initialRepo
   const nowISO = () => new Date().toISOString()
-  const newId = () => crypto.randomUUID()
+  const newId = () => makeId()
 
   // 템플릿 저장의 공통 마무리: 버전을 올리고 변경 이력을 남긴다 (최신이 앞)
   const withRevision = (
@@ -1099,4 +1100,5 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
   })
 }
 
-export const useAppStore = createAppStore(new LocalStorageRepository(window.localStorage))
+// 서버 전용: 시작 저장소는 메모리 — Bootstrap이 서버 연결 후 RemoteRepository로 교체한다
+export const useAppStore = createAppStore(new MemoryRepository())

@@ -8,14 +8,16 @@ import { useAppStore } from './store/useAppStore'
 
 type Phase =
   | { kind: 'loading' }
+  | { kind: 'offline' } // 서버에 연결 불가 — 이 앱은 서버 전용이라 여기서 멈추고 재시도만 받는다
   | { kind: 'login'; empty: boolean }
   | { kind: 'change-password'; memberId: string; name: string; employeeNo?: string }
-  | { kind: 'ready'; mode: 'server' | 'local' }
+  | { kind: 'ready' }
 
 /**
- * 시작 시 서버를 찾아 연결한다.
- * - 서버가 있으면: 로그인 → 서버 상태를 받아 저장소를 교체하고, 주기적으로 변경을 받아온다
- * - 서버가 없으면: 기존처럼 이 브라우저에 저장 (단독 사용)
+ * 시작 시 서버를 찾아 연결한다 — 서버 전용.
+ * 여러 명이 함께 쓰는 앱이므로 브라우저 로컬 저장(단독 모드)은 없다:
+ * 서버가 안 보이면 자동 재시도 후 '연결 실패' 화면에서 멈춘다.
+ * (조용히 localStorage로 빠지면 브라우저마다 데이터가 갈라진다)
  */
 export function Bootstrap() {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
@@ -23,9 +25,14 @@ export function Bootstrap() {
   const repoRef = useRef<RemoteRepository | null>(null)
 
   const connect = useCallback(async () => {
-    const probe = await probeServer()
-    setServerMode(probe.available)
-    if (!probe.available) { setPhase({ kind: 'ready', mode: 'local' }); return }
+    // 일시적 지연·재기동 중일 수 있으니 짧게 두 번 더 두드려 본다
+    let probe = await probeServer()
+    for (let i = 0; i < 2 && !probe.available; i++) {
+      await new Promise((r) => setTimeout(r, 700))
+      probe = await probeServer()
+    }
+    setServerMode(true)
+    if (!probe.available) { setPhase({ kind: 'offline' }); return }
     if (probe.empty || !getToken()) { setPhase({ kind: 'login', empty: probe.empty }); return }
 
     const store = useAppStore.getState()
@@ -53,7 +60,7 @@ export function Bootstrap() {
       })
       repo.startPolling(5000)
       repoRef.current = repo
-      setPhase({ kind: 'ready', mode: 'server' })
+      setPhase({ kind: 'ready' })
     } catch {
       setToken(null)
       setPhase({ kind: 'login', empty: false })
@@ -62,9 +69,9 @@ export function Bootstrap() {
 
   useEffect(() => { void connect() }, [connect])
 
-  // 서버 모드에서 로그아웃하면 토큰을 지우고 로그인 화면으로 되돌린다
+  // 로그아웃하면 토큰을 지우고 로그인 화면으로 되돌린다
   useEffect(() => {
-    if (phase.kind !== 'ready' || phase.mode !== 'server') return
+    if (phase.kind !== 'ready') return
     return useAppStore.subscribe((s, prev) => {
       if (prev.data.loggedInMemberId && !s.data.loggedInMemberId) {
         repoRef.current?.stopPolling()
@@ -88,6 +95,22 @@ export function Bootstrap() {
     return (
       <div className="paper-grid flex min-h-screen items-center justify-center p-4">
         <p className="text-sm text-ink-soft">연결하는 중…</p>
+      </div>
+    )
+  }
+  if (phase.kind === 'offline') {
+    return (
+      <div className="paper-grid flex min-h-screen items-center justify-center p-4">
+        <div className="ui-card animate-pop-in flex w-full max-w-sm flex-col gap-3 p-6 text-sm shadow-raise">
+          <p className="m-0 font-semibold text-risk-text">서버에 연결할 수 없습니다.</p>
+          <p className="m-0 leading-6 text-ink-soft">
+            이 앱은 공유 서버에서만 동작합니다. 서버가 켜져 있는지, 주소가 맞는지 확인한 뒤
+            다시 연결해 주세요. (브라우저에서 <code className="rounded bg-sunken px-1">/api/health</code>가
+            열리면 정상입니다)
+          </p>
+          <button className="btn btn-primary py-2"
+            onClick={() => { setPhase({ kind: 'loading' }); void connect() }}>다시 연결</button>
+        </div>
       </div>
     )
   }
@@ -118,7 +141,7 @@ export function Bootstrap() {
           <button className="ml-2 underline underline-offset-2" onClick={() => setSyncError(null)}>닫기</button>
         </div>
       )}
-      <App serverMode={phase.mode === 'server'} />
+      <App />
     </>
   )
 }

@@ -2,9 +2,10 @@ import type { Member, Task, TaskTemplate } from '../types'
 import { weekDatesOf } from '../domain/dates'
 import type { AppData } from './repository'
 import { defaultSettings, SCHEMA_VERSION } from './repository'
+import { newId as makeId } from '../domain/uid'
 
 export function makeSeed(todayISO: string): AppData {
-  const id = () => crypto.randomUUID()
+  const id = () => makeId()
   const now = new Date().toISOString()
   const [mon, tue, wed, thu, fri] = weekDatesOf(todayISO)
 

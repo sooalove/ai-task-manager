@@ -160,10 +160,14 @@ function loginAs(name: string) {
 
 describe('TaskModal 편의성', () => {
   beforeEach(() => {
+    // 시드 기준일로 시계 고정 — 기본 날짜(오늘)가 테스트 입력값과 겹치는 날짜 민감성 제거
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
     useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
   })
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
