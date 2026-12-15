@@ -15,11 +15,13 @@ import { ParentRail, RailLegend } from '../components/ParentRail'
 import { PeriodBar } from '../components/PeriodBar'
 import { ProgressBar } from '../components/ProgressBar'
 import { TaskBar } from '../components/TaskBar'
+import { CareCard } from '../components/CareCard'
 import { TaskDetailPanel } from '../components/TaskDetailPanel'
 import { SplitHandle, useSplitWidth } from '../components/SplitHandle'
 import { TimelineHeader, TimelineScroller, TodayOverlay, barColStyle, timelineVars } from '../components/TimelineGrid'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, todayISO } from '../format'
+import { careLists } from '../../domain/care'
 import { usePeriod } from '../usePeriod'
 
 // 제목 열 폭: 화면 폭에 따라 자동 조절 (좁을 때 좁게, 넓을 때 넉넉히)
@@ -129,9 +131,14 @@ export function MyDashboard() {
   const sortedLeaves = [...visibleLeaves].sort((a, b) =>
     rank(a) - rank(b) || a.endDate.localeCompare(b.endDate) ||
     b.estimatedHours - a.estimatedHours || a.task.title.localeCompare(b.task.title))
+  // 등록·조절 시 참고용: 파트 전체 리프 — '챙겨야 할 TASK' 카드의 재료
+  const allLeaves = flattenViews(views).filter((v) => !v.isParent)
+  const care = careLists(allLeaves, today, settings)
   const selectable = new Set([
     ...visibleLeaves.map((v) => v.task.id),
     ...groups.filter((g) => g.v.isParent).map((g) => g.v.task.id),
+    // 카드의 파트 전체 항목도 클릭하면 실행 패널에서 볼 수 있다
+    ...[...care.risky, ...care.prepare].map((i) => i.view.task.id),
   ])
   const effectiveId = selectedId && selectable.has(selectedId)
     ? selectedId
@@ -149,13 +156,12 @@ export function MyDashboard() {
     />
   )
 
-  // 등록·조절 시 참고용: 파트 전체의 미배정 / 지연 위험 TASK
-  const allLeaves = flattenViews(views).filter((v) => !v.isParent)
+  // 일 뷰 상단 알림용 집계 (카드 자체는 careLists 기반)
   const unassigned = allLeaves.filter((v) => !v.task.assigneeId && v.status !== 'DONE')
-  const riskyAll = allLeaves.filter((v) =>
-    v.status !== 'DONE' &&
-    (isAtRisk(v, today, settings) || effortOutlook(v, today, settings).severity !== 'OK'))
+  const riskyAll = care.risky
   const memberName = (id?: string) => members.find((m) => m.id === id)?.name ?? '미배정'
+  const parentTitle = (id?: string) =>
+    id ? store.data.tasks.find((t) => t.id === id)?.title : undefined
   const heads = headerFields(settings.customFields)
   const headLabels = (v: TaskView) =>
     heads.map((f) => fieldOptionLabel(settings.customFields, f.id, v.task.customFields?.[f.id]))
@@ -351,6 +357,17 @@ export function MyDashboard() {
           <SummaryCard label="지연 임박" items={buckets.atRisk} dot="bg-risk" note="내 TASK" />
         </div>
       )}
+      {pd.scale !== 'day' && (
+        <CareCard
+          risky={care.risky} prepare={care.prepare}
+          selectedId={effectiveId} meId={me}
+          memberName={memberName} parentTitle={parentTitle}
+          onSelect={setSelectedId}
+          onAssign={(id) => store.updateTask(id, { assigneeId: me })}
+          onDragStart={(e, id) => { e.dataTransfer.setData('text/plain', id); setDragging(true) }}
+          onDragEnd={() => { setDragging(false); setDropHover(null) }}
+        />
+      )}
       <div className="ui-card p-4">
         <div className="flex items-center justify-between gap-2 pb-3">
           <div className="flex flex-wrap items-center gap-4">
@@ -511,58 +528,6 @@ export function MyDashboard() {
       {pd.scale !== 'day' && (
       <aside className="flex min-w-0 flex-col gap-4">
         {panel}
-        <div className="ui-card p-4">
-          <h3 className="pb-2 text-sm font-bold">미배정 TASK <span className="font-medium text-ink-faint">({unassigned.length})</span></h3>
-          <p className="pb-2 text-[11px] text-ink-faint">항목을 왼쪽 타임라인의 요일로 끌어다 놓으면 나에게 배정됩니다.</p>
-          {unassigned.length === 0 && <p className="text-xs text-ink-faint">없음 — 모두 배정되어 있습니다.</p>}
-          <div className="flex flex-col gap-2">
-            {unassigned.map((v) => (
-              <div
-                key={v.task.id}
-                data-testid={`drag-${v.task.id}`}
-                draggable
-                onDragStart={(e) => { e.dataTransfer.setData('text/plain', v.task.id); setDragging(true) }}
-                onDragEnd={() => { setDragging(false); setDropHover(null) }}
-                className="flex cursor-grab items-center gap-2 text-sm active:cursor-grabbing">
-                <button className="min-w-0 flex-1 truncate text-left font-medium underline-offset-2 hover:underline"
-                  onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>{v.task.title}</button>
-                <span className="shrink-0 text-[11px] text-ink-faint">
-                  {v.startDate.slice(5)}~{v.endDate.slice(5)} · {fmtH(v.estimatedHours)}
-                </span>
-                <button className="btn btn-ghost shrink-0 px-2 py-0.5 text-xs"
-                  onClick={() => store.updateTask(v.task.id, { assigneeId: me })}>나에게 배정</button>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="ui-card p-4">
-          <h3 className="pb-2 text-sm font-bold">
-            파트 전체 지연 임박 <span className="font-medium text-ink-faint">({riskyAll.length})</span>
-          </h3>
-          <p className="pb-2 text-[11px] leading-4 text-ink-faint">
-            마감이 임박했거나, 남은 공수를 기한 내에 소화하기 어려운 TASK — 담당자와 무관하게 파트 전체를 봅니다.
-          </p>
-          {riskyAll.length === 0 && <p className="text-xs text-ink-faint">없음 — 모든 TASK가 일정 안에 있습니다.</p>}
-          <div className="flex flex-col gap-2">
-            {riskyAll.map((v) => {
-              const o = effortOutlook(v, today, settings)
-              const label =
-                o.severity === 'IMPOSSIBLE' ? '기한 내 불가'
-                : o.severity === 'WARN' ? `일 ${fmtH(o.requiredPerDay)} 필요`
-                : '마감 임박'
-              return (
-                <div key={v.task.id} className="flex items-center gap-2 text-sm">
-                  <button className="min-w-0 flex-1 truncate text-left font-medium underline-offset-2 hover:underline"
-                    onClick={() => setModal({ mode: 'edit', taskId: v.task.id })}>{v.task.title}</button>
-                  <span className="shrink-0 text-[11px] text-ink-faint">{memberName(v.task.assigneeId)}</span>
-                  <span className={`shrink-0 text-[11px] font-semibold ${o.severity === 'IMPOSSIBLE' ? 'text-risk-text' : o.severity === 'WARN' ? 'text-load-over' : 'text-risk-text'}`}>
-                    {label}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        </div>
       </aside>
       )}
       {modal && <TaskModal state={modal} onClose={() => setModal(null)} onSwitch={setModal} onSaved={setSavedId} />}

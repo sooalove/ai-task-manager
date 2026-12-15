@@ -143,7 +143,7 @@ describe('미배정·지연 임박 패널', () => {
     })
     if (!r.ok) throw new Error(r.error)
     render(<MyDashboard />)
-    expect(screen.getByText('미배정 TASK')).toBeInTheDocument()
+    expect(screen.getByText('챙겨야 할 TASK')).toBeInTheDocument()
     expect(screen.getAllByText(/주인 없는 일/).length).toBeGreaterThan(0)
     fireEvent.click(screen.getAllByText('나에게 배정')[0])
     const t = useAppStore.getState().data.tasks.find((x) => x.id === r.id)!
@@ -160,7 +160,7 @@ describe('미배정·지연 임박 패널', () => {
     })
     if (!r.ok) throw new Error(r.error)
     render(<MyDashboard />)
-    expect(screen.getByText('파트 전체 지연 임박')).toBeInTheDocument()
+    expect(screen.getByText('챙겨야 할 TASK')).toBeInTheDocument()
     expect(screen.getByText(/불가능 미션/)).toBeInTheDocument()
     expect(screen.getAllByText(/기한 내 불가/).length).toBeGreaterThan(0)
   })
@@ -509,8 +509,8 @@ describe('일 뷰 실행 패널', () => {
     expect(screen.getByTestId('task-detail-panel')).toBeInTheDocument()
     expect(screen.getByRole('option', { name: /운영 배포 및 점검/ }))
       .toHaveAttribute('aria-selected', 'true')
-    // 계획용 사이드(미배정·지연 임박)는 일 뷰에서 숨긴다 — 실행에 집중
-    expect(screen.queryByText('미배정 TASK')).toBeNull()
+    // 계획용 카드(챙겨야 할 TASK)는 일 뷰에서 숨긴다 — 실행에 집중
+    expect(screen.queryByText('챙겨야 할 TASK')).toBeNull()
     // 패널에 상세 정보(기간·예상 공수)가 보인다
     expect(screen.getByTestId('task-detail-panel').textContent).toContain('6.0h')
   })
@@ -535,7 +535,7 @@ describe('일 뷰 실행 패널', () => {
     expect(screen.queryByTestId('task-detail-panel')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /운영 배포 및 점검/ }))
     expect(screen.getByTestId('task-detail-panel')).toBeInTheDocument()
-    expect(screen.getByText('미배정 TASK')).toBeInTheDocument() // 주 뷰 사이드는 유지
+    expect(screen.getByText('챙겨야 할 TASK')).toBeInTheDocument() // 주 뷰 카드는 유지
   })
 
   it('리스트의 TASK를 시간 슬롯에 드롭하면 분량 크기의 블록이 생긴다', () => {
@@ -611,7 +611,7 @@ describe('일 뷰 실행 패널', () => {
     toDayView()
     expect(screen.getByText(/미배정 1건/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '주 뷰에서 보기' }))
-    expect(screen.getByText('미배정 TASK')).toBeInTheDocument() // 주 뷰 사이드 카드
+    expect(screen.getByText('챙겨야 할 TASK')).toBeInTheDocument() // 주 뷰의 챙김 카드
   })
 
   it('상세 내용을 패널에서 팝업 없이 바로 수정한다', () => {
@@ -761,5 +761,69 @@ describe('분할 영역 너비 조절', () => {
     render(<MyDashboard />)
     const handle = screen.getByRole('separator', { name: '실행 패널 너비 조절' })
     expect(handle.parentElement!.style.getPropertyValue('--panel-w')).toBe('500px')
+  })
+})
+
+describe('챙겨야 할 TASK 카드', () => {
+  function login(name: string) {
+    const d = useAppStore.getState().data
+    const m = d.members.find((x) => x.name === name)!
+    useAppStore.setState({
+      data: { ...d, loggedInMemberId: m.id, currentMemberId: m.id, currentPartId: m.partId },
+    })
+    return m
+  }
+  beforeEach(() => {
+    resetSessionView()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => { vi.useRealTimers(); cleanup() })
+
+  it('곧 시작할 예정 TASK가 미리 준비 섹션에 뜨고, 클릭하면 실행 패널이 열린다', () => {
+    login('박대리')
+    const choi = useAppStore.getState().data.members.find((m) => m.name === '최사원')!
+    const r = useAppStore.getState().createTask({
+      title: '분기 결산 준비', cycleType: 'SINGLE', assigneeId: choi.id,
+      startDate: '2026-12-14', endDate: '2026-12-16',
+      estimatedHours: 4, progress: 0, checklist: [],
+    })
+    if (!r.ok) throw new Error(r.error)
+    render(<MyDashboard />)
+    expect(screen.getByText('미리 준비')).toBeInTheDocument()
+    expect(screen.getByText('시작 D-5')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /분기 결산 준비/ }))
+    expect(screen.getByTestId('task-detail-panel').textContent).toContain('분기 결산 준비')
+  })
+
+  it('섹션당 5건을 넘으면 더보기로 접힌다', () => {
+    login('박대리')
+    for (let i = 1; i <= 7; i++) {
+      const r = useAppStore.getState().createTask({
+        title: `준비${i}`, cycleType: 'SINGLE',
+        startDate: '2026-12-14', endDate: '2026-12-15',
+        estimatedHours: 1, progress: 0, checklist: [],
+      })
+      if (!r.ok) throw new Error(r.error)
+    }
+    render(<MyDashboard />)
+    const more = screen.getByRole('button', { name: /건 더보기/ })
+    expect(screen.queryByText('준비7')).toBeNull() // 접힌 상태
+    fireEvent.click(more)
+    expect(screen.getByText('준비7')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '접기' })).toBeInTheDocument()
+  })
+
+  it('둘 다 비어 있으면 카드가 한 줄 안내로 축소된다', () => {
+    login('박대리')
+    const d = useAppStore.getState().data
+    // 모든 TASK 완료 처리 → 챙길 것 없음
+    useAppStore.setState({
+      data: { ...d, tasks: d.tasks.map((t) => ({ ...t, status: 'DONE' as const, progress: 100 })) },
+    })
+    render(<MyDashboard />)
+    expect(screen.getByText('챙겨야 할 TASK')).toBeInTheDocument()
+    expect(screen.getByText(/지금 챙길 TASK가 없습니다/)).toBeInTheDocument()
   })
 })
