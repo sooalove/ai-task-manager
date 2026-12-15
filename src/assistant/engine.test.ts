@@ -35,7 +35,7 @@ const input = (over: Partial<AssistantInput> = {}): AssistantInput => ({
   ...over,
 })
 
-const byKey = (advices: { key: string }[], prefix: string) =>
+const byKey = <T extends { key: string }>(advices: T[], prefix: string) =>
   advices.filter((a) => a.key.startsWith(prefix))
 
 describe('비서 엔진 — 오늘 브리핑', () => {
