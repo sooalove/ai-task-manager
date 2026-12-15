@@ -5,12 +5,13 @@
 상세 설계: `docs/superpowers/specs/2026-12-04-ai-task-manager-design.md`
 
 ## 적용
-### 1. GitHub의 최신 수정 내역 내려받기
+```bash
+# 1. GitHub의 최신 수정 내역 내려받기
 git pull origin main
 
-### 2. 새 코드로 이미지 재빌드 및 컨테이너 교체 실행
+# 2. 새 코드로 이미지 재빌드 및 컨테이너 교체 실행
 docker compose up -d --build
-
+```
 ## 빠른 시작 (Docker 권장)
 
 ```bash
