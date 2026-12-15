@@ -31,6 +31,22 @@ const LOOK = {
   },
 } as const
 
+/** 바 색의 의미 설명 — 타임라인 헤더 옆에 둔다 (색이 혼자만 아는 약속이 되지 않게) */
+export function BarLegend() {
+  const items = [['todo', '예정'], ['doing', '진행 중'], ['risk', '지연 위험'], ['done', '완료']] as const
+  return (
+    <p data-testid="bar-legend" className="m-0 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] text-ink-faint">
+      {items.map(([k, label]) => (
+        <span key={k} className="inline-flex items-center gap-1">
+          <span aria-hidden className={`inline-block h-2.5 w-4 rounded-[3px] border border-l-[3px] ${LOOK[k].frame}`} />
+          {label}
+        </span>
+      ))}
+      <span>· 바의 짙은 채움 = 진행률</span>
+    </p>
+  )
+}
+
 /**
  * TASK 바. 기본값은 tl-row 그리드의 직접 자식으로서 스스로 날짜 열에 자리잡는다.
  * 드래그 래퍼 등 부모가 이미 열 배치를 맡았다면 fill을 켜서 가로로 꽉 채운다.

@@ -9,7 +9,7 @@ import { partData, useAppStore } from '../../store/useAppStore'
 import { Badge } from '../components/Badge'
 import { barSpan } from '../ganttUtils'
 import { ParentRail, RailLegend } from '../components/ParentRail'
-import { TaskBar } from '../components/TaskBar'
+import { BarLegend, TaskBar } from '../components/TaskBar'
 import { PeriodBar } from '../components/PeriodBar'
 import { TimelineHeader, TimelineScroller, TodayOverlay, timelineVars } from '../components/TimelineGrid'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
@@ -168,7 +168,10 @@ export function PartTasksTab() {
           <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
           완료 제외
         </label>
-        {views.some((v) => v.isParent) && <span className="hidden md:inline"><RailLegend /></span>}
+        <span className="hidden flex-col gap-0.5 md:flex">
+          <BarLegend />
+          {views.some((v) => v.isParent) && <RailLegend />}
+        </span>
         {heads.length > 0 && (
           <select className="field py-1 text-xs" value={sortField} aria-label="정렬 기준"
             onChange={(e) => setSortField(e.target.value)}>

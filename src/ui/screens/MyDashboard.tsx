@@ -14,7 +14,7 @@ import { DayPlanner, SLOTS } from '../components/DayPlanner'
 import { ParentRail, RailLegend } from '../components/ParentRail'
 import { PeriodBar } from '../components/PeriodBar'
 import { ProgressBar } from '../components/ProgressBar'
-import { TaskBar } from '../components/TaskBar'
+import { BarLegend, TaskBar } from '../components/TaskBar'
 import { CareCard } from '../components/CareCard'
 import { TaskDetailPanel } from '../components/TaskDetailPanel'
 import { SplitHandle, useSplitWidth } from '../components/SplitHandle'
@@ -379,8 +379,11 @@ export function MyDashboard() {
               <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} />
               완료 제외
             </label>
-            {pd.scale !== 'day' && groups.some((g) => g.v.isParent) && (
-              <span className="hidden md:inline"><RailLegend /></span>
+            {pd.scale !== 'day' && (
+              <span className="hidden flex-col gap-0.5 md:flex">
+                <BarLegend />
+                {groups.some((g) => g.v.isParent) && <RailLegend />}
+              </span>
             )}
           </div>
           <button

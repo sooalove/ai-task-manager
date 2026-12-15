@@ -19,8 +19,9 @@ describe('MyDashboard', () => {
   it('요약 카드에 내 TASK 건수와 공수를 보여준다', () => {
     render(<MyDashboard />)
     // 박대리: 배포 계획서(DONE), 운영 배포(TODO 6h) → 예정 1건
-    expect(screen.getByText('예정')).toBeInTheDocument()
-    expect(screen.getByText('진행 중')).toBeInTheDocument()
+    // 범례에도 같은 낱말이 있어 getAllByText — 요약 카드 레이블 존재만 확인
+    expect(screen.getAllByText('예정').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('진행 중').length).toBeGreaterThan(0)
     expect(screen.getByText('지연 임박')).toBeInTheDocument()
     // 실행 시점에 따라 지연임박 카드에도 1건이 뜰 수 있으므로 getAllByText 사용
     expect(screen.getAllByText(/1건/).length).toBeGreaterThan(0)
@@ -845,5 +846,24 @@ describe('패널 상위 TASK 표시', () => {
     fireEvent.click(crumb)
     // 상위가 패널에 열린다 — 하위 목록이 보인다
     expect(screen.getByTestId('task-detail-panel').textContent).toContain('하위 TASK')
+  })
+})
+
+describe('타임라인 색상 범례', () => {
+  beforeEach(() => {
+    resetSessionView()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => { vi.useRealTimers(); cleanup() })
+
+  it('바 색의 의미(예정·진행 중·지연 위험·완료·진행률)를 화면에 설명한다', () => {
+    render(<MyDashboard />)
+    const legend = screen.getByTestId('bar-legend')
+    for (const label of ['예정', '진행 중', '지연 위험', '완료']) {
+      expect(legend.textContent).toContain(label)
+    }
+    expect(legend.textContent).toContain('진행률')
   })
 })
