@@ -43,7 +43,8 @@ export default function App() {
         <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 lg:px-6">
           <div className="flex items-center gap-2.5">
             <BrandMark size={26} />
-            <h1 className="text-[15px] font-bold tracking-tight">업무 일정·리소스 관리</h1>
+            <h1 className="text-[15px] font-bold tracking-tight">합</h1>
+            <span className="hidden text-[11px] leading-tight text-ink-faint lg:inline">합(合) — 사람 사이의 합. 일정의 합계. 힘을 합치다.</span>
           </div>
           <nav className="flex gap-1">
             {NAV.map(([key, label]) => (

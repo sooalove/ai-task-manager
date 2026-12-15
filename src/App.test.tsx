@@ -24,7 +24,7 @@ describe('App', () => {
     const park = d.members.find((m) => m.name === '박대리')!
     useAppStore.setState({ data: { ...d, loggedInMemberId: park.id, currentMemberId: park.id, currentPartId: park.partId } })
     render(<App />)
-    expect(screen.getByText('업무 일정·리소스 관리')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: '합' })).toBeInTheDocument()
   })
 
   it('로그인 전에는 아무것도 렌더하지 않는다 — 로그인·연결은 Bootstrap(서버 전용)이 맡는다', () => {

@@ -1,4 +1,4 @@
-/** 주간 부하 실루엣 — 앱의 아이덴티티 마크 (월~금 막대) */
+/** 합(合) 마크 — 두 획이 만나 사람(人)이자 산이 되고, 가로획이 합을 완성한다 */
 export function BrandMark({ size = 26, className }: { size?: number; className?: string }) {
   return (
     <svg
@@ -9,10 +9,15 @@ export function BrandMark({ size = 26, className }: { size?: number; className?:
       className={className}
     >
       <rect width="28" height="28" rx="7" fill="var(--color-accent)" />
-      <rect x="5" y="13" width="3" height="9" rx="1.5" fill="rgba(255,255,255,0.5)" />
-      <rect x="10" y="9" width="3" height="13" rx="1.5" fill="rgba(255,255,255,0.72)" />
-      <rect x="15" y="6" width="3" height="16" rx="1.5" fill="#ffffff" />
-      <rect x="20" y="11" width="3" height="11" rx="1.5" fill="rgba(255,255,255,0.6)" />
+      <path
+        d="M8 20.5L14 8l6 12.5"
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M10.8 16.6h6.4" stroke="#D96C4F" strokeWidth="2.4" strokeLinecap="round" />
     </svg>
   )
 }
