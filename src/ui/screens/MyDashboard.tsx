@@ -1,4 +1,4 @@
-import { Fragment, useState, type DragEvent } from 'react'
+import { Fragment, useState, type DragEvent , type CSSProperties } from 'react'
 import { addDays, differenceInCalendarDays } from 'date-fns'
 import type { ID } from '../../types'
 import { toDate, toISO } from '../../domain/dates'
@@ -16,6 +16,7 @@ import { PeriodBar } from '../components/PeriodBar'
 import { ProgressBar } from '../components/ProgressBar'
 import { TaskBar } from '../components/TaskBar'
 import { TaskDetailPanel } from '../components/TaskDetailPanel'
+import { SplitHandle, useSplitWidth } from '../components/SplitHandle'
 import { TimelineHeader, TimelineScroller, TodayOverlay, barColStyle, timelineVars } from '../components/TimelineGrid'
 import { CompleteDialog, TaskModal, type TaskModalState } from '../TaskModal'
 import { fmtH, todayISO } from '../format'
@@ -51,6 +52,9 @@ export function MyDashboard() {
   const [modal, setModal] = useState<TaskModalState | null>(null)
   const [completing, setCompleting] = useState<ID | null>(null)
   const [selectedId, setSelectedId] = useState<ID | null>(null)
+  // 분할 폭 — 마우스로 끌어 조절하고 브라우저에 기억한다
+  const [panelW, setPanelW] = useSplitWidth('ai-task-manager.split.panel', 360, 280, 640)
+  const [listW, setListW] = useSplitWidth('ai-task-manager.split.day-list', 300, 220, 560)
   const [savedId, setSavedId] = useState<ID | null>(null)
   const [hideDone, setHideDone] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -306,7 +310,10 @@ export function MyDashboard() {
   )
 
   return (
-    <div className={`grid items-start gap-4 ${pd.scale === 'day' ? '' : 'xl:grid-cols-[minmax(0,1fr)_360px]'}`}>
+    <div
+      className={`grid items-start gap-4 ${pd.scale === 'day' ? '' : 'xl:grid-cols-[minmax(0,1fr)_auto_var(--panel-w)]'}`}
+      style={pd.scale === 'day' ? undefined : ({ '--panel-w': `${panelW}px` } as CSSProperties)}
+    >
     <div className="flex min-w-0 flex-col gap-4">
       {savedHidden && savedView && (
         <div className="animate-pop-in flex flex-wrap items-center gap-2 rounded-ctl border border-notice-line bg-notice-bg px-3.5 py-2.5 text-sm text-notice-text">
@@ -366,7 +373,10 @@ export function MyDashboard() {
         </div>
         {pd.scale === 'day' ? (
           // 일 뷰 — 좌 리스트(무엇을) + 우 실행 패널(보고·기록). 간트는 하루짜리 열에선 정보가 없다
-          <div className="grid items-start gap-4 lg:grid-cols-[clamp(260px,30vw,340px)_minmax(0,1fr)]">
+          <div
+            className="grid items-start gap-4 lg:grid-cols-[var(--list-w)_auto_minmax(0,1fr)]"
+            style={{ '--list-w': `${listW}px` } as CSSProperties}
+          >
             <div className="flex min-w-0 flex-col gap-3">
               <div role="listbox" aria-label="오늘의 TASK" className="flex min-w-0 flex-col gap-1.5">
                 {groups.length === 0 && emptyState}
@@ -418,6 +428,11 @@ export function MyDashboard() {
                 </p>
               )}
             </div>
+            <SplitHandle
+              label="오늘의 TASK 목록 너비 조절"
+              value={listW} min={220} max={560} onChange={setListW}
+              className="hidden self-stretch lg:flex"
+            />
             <div className="min-w-0">
               {panel ?? (groups.length > 0 && (
                 <p className="py-16 text-center text-sm text-ink-faint">
@@ -486,6 +501,13 @@ export function MyDashboard() {
         )}
       </div>
     </div>
+      {pd.scale !== 'day' && (
+        <SplitHandle
+          label="실행 패널 너비 조절" invert
+          value={panelW} min={280} max={640} onChange={setPanelW}
+          className="hidden self-stretch xl:flex"
+        />
+      )}
       {pd.scale !== 'day' && (
       <aside className="flex min-w-0 flex-col gap-4">
         {panel}

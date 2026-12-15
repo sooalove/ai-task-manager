@@ -715,3 +715,51 @@ describe('패널 Esc = 미리보기 복귀 (모달 아님)', () => {
     expect(screen.queryByLabelText('상세 내용')).toBeNull() // 미리보기 복귀
   })
 })
+
+describe('분할 영역 너비 조절', () => {
+  beforeEach(() => {
+    resetSessionView()
+    localStorage.clear()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => { vi.useRealTimers(); cleanup() })
+
+  it('주 뷰: 분할선을 왼쪽으로 끌면 실행 패널이 넓어지고, 폭이 기억된다', () => {
+    render(<MyDashboard />)
+    const handle = screen.getByRole('separator', { name: '실행 패널 너비 조절' })
+    fireEvent.pointerDown(handle, { clientX: 500 })
+    fireEvent.pointerMove(window, { clientX: 440 }) // 왼쪽으로 60px
+    fireEvent.pointerUp(window)
+    expect(handle.parentElement!.style.getPropertyValue('--panel-w')).toBe('420px') // 기본 360 + 60
+    expect(localStorage.getItem('ai-task-manager.split.panel')).toBe('420')
+  })
+
+  it('주 뷰: 너무 좁아지지 않게 최소 폭을 지킨다', () => {
+    render(<MyDashboard />)
+    const handle = screen.getByRole('separator', { name: '실행 패널 너비 조절' })
+    fireEvent.pointerDown(handle, { clientX: 500 })
+    fireEvent.pointerMove(window, { clientX: 2000 }) // 오른쪽 끝까지 — 패널 최소화 시도
+    fireEvent.pointerUp(window)
+    expect(handle.parentElement!.style.getPropertyValue('--panel-w')).toBe('280px')
+  })
+
+  it('일 뷰: 목록과 실행 영역 사이 분할선을 끌면 목록 폭이 바뀐다', () => {
+    render(<MyDashboard />)
+    fireEvent.click(screen.getByRole('button', { name: '일' }))
+    const handle = screen.getByRole('separator', { name: '오늘의 TASK 목록 너비 조절' })
+    fireEvent.pointerDown(handle, { clientX: 300 })
+    fireEvent.pointerMove(window, { clientX: 380 }) // 오른쪽으로 80px → 목록이 넓어진다
+    fireEvent.pointerUp(window)
+    expect(handle.parentElement!.style.getPropertyValue('--list-w')).toBe('380px') // 기본 300 + 80
+    expect(localStorage.getItem('ai-task-manager.split.day-list')).toBe('380')
+  })
+
+  it('기억된 폭으로 다시 열린다', () => {
+    localStorage.setItem('ai-task-manager.split.panel', '500')
+    render(<MyDashboard />)
+    const handle = screen.getByRole('separator', { name: '실행 패널 너비 조절' })
+    expect(handle.parentElement!.style.getPropertyValue('--panel-w')).toBe('500px')
+  })
+})
