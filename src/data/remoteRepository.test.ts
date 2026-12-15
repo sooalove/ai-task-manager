@@ -206,3 +206,67 @@ describe('RemoteRepository — 전송·폴링 동작', () => {
     expect((repo.load()!.tasks[0] as { title: string }).title).toBe('v2')
   })
 })
+
+describe('diffState — 공동 편집용 공통 출발점(base)', () => {
+  it('기존 TASK를 고친 upsert에는 이전 문서 전체가 base로 실린다 (서버 3-way 병합용)', () => {
+    const prev = { ...emptyData(), tasks: [fullTask('t1', 'v1', 'a')] }
+    const next = { ...prev, tasks: [fullTask('t1', 'v2', 'b')] }
+    const ops = diffState(prev, next)
+    expect(ops[0].base).toEqual(fullTask('t1', 'v1', 'a'))
+  })
+
+  it('TASK가 아닌 컬렉션에는 base를 싣지 않는다 (전송량 절약)', () => {
+    const f = { id: 'f1', partId: 'p1', category: 'BUG', title: 'x', body: 'b', status: 'REQUESTED', authorName: 'a', replies: [], createdAt: 'c', updatedAt: 'a' }
+    const prev = { ...emptyData(), feedback: [f] }
+    const next = { ...prev, feedback: [{ ...f, body: 'b2', updatedAt: 'b' }] }
+    const ops = diffState(prev as never, next as never)
+    expect('base' in ops[0]).toBe(false)
+  })
+})
+
+describe('RemoteRepository — 실시간 수신 (SSE)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  class FakeEventSource {
+    static last: FakeEventSource | null = null
+    onmessage: ((e: { data: string }) => void) | null = null
+    closed = false
+    constructor(public url: string) { FakeEventSource.last = this }
+    close() { this.closed = true }
+  }
+
+  it('startLive는 토큰을 실은 이벤트 스트림을 열고, 새 버전이 오면 즉시 당겨 받는다', async () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    let stateCalls = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.endsWith('/api/version')) return res({ version: 2 })
+      if (url.includes('/api/state')) {
+        stateCalls += 1
+        return res({ version: stateCalls === 1 ? 1 : 2, memberId: 'm1', state: { tasks: [] } })
+      }
+      throw new Error(`unexpected fetch: ${url}`)
+    }))
+    const repo = new RemoteRepository({ token: 'tk', debounceMs: 9_999_999 })
+    await repo.prime({})
+    repo.startLive()
+    const es = FakeEventSource.last!
+    expect(es.url).toContain('/api/events?token=tk')
+    es.onmessage!({ data: JSON.stringify({ version: 2 }) })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(stateCalls).toBe(2) // prime + 이벤트로 당긴 것
+
+    es.onmessage!({ data: JSON.stringify({ version: 2 }) }) // 같은 버전은 무시
+    await new Promise((r) => setTimeout(r, 0))
+    expect(stateCalls).toBe(2)
+
+    repo.stopLive()
+    expect(es.closed).toBe(true)
+  })
+
+  it('EventSource가 없는 환경에서는 startLive가 조용히 넘어간다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => res({ version: 1, memberId: 'm1', state: {} })))
+    const repo = new RemoteRepository({ token: 'tk' })
+    await repo.prime({})
+    expect(() => repo.startLive()).not.toThrow()
+  })
+})

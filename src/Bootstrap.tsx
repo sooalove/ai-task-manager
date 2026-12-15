@@ -58,7 +58,8 @@ export function Bootstrap() {
         currentMemberId: me?.id,
         currentPartId: me?.partId,
       })
-      repo.startPolling(5000)
+      repo.startPolling(5000) // 안전망 폴링 — 실시간 스트림이 끊겨도 5초 안에 따라잡는다
+      repo.startLive() // 다른 사람의 변경을 즉시 받아오는 실시간 스트림 (공동 편집)
       repoRef.current = repo
       setPhase({ kind: 'ready' })
     } catch {
@@ -75,6 +76,7 @@ export function Bootstrap() {
     return useAppStore.subscribe((s, prev) => {
       if (prev.data.loggedInMemberId && !s.data.loggedInMemberId) {
         repoRef.current?.stopPolling()
+        repoRef.current?.stopLive()
         void serverLogout().then(() => setPhase({ kind: 'login', empty: false }))
       }
     })

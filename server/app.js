@@ -53,6 +53,17 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
   const db = openDb(dbFile)
   purgeExpiredSessions(db)
   const loginGuard = new Map() // memberId → { fails, lockedUntil }
+
+  // 실시간 알림 (SSE) — 변경이 적용되면 접속한 브라우저에 새 버전을 밀어 넣어
+  // 폴링 주기를 기다리지 않고 바로 당겨 받게 한다 (공동 편집의 체감 속도)
+  const sseClients = new Set()
+  const broadcast = (version) => {
+    for (const res of sseClients) res.write(`data: ${JSON.stringify({ version })}\n\n`)
+  }
+  const heartbeat = setInterval(() => {
+    for (const res of sseClients) res.write(': ping\n\n')
+  }, 25_000)
+  heartbeat.unref?.()
   const actorOf = (memberId) => {
     const m = getEntity(db, 'members', memberId)
     return m ? { id: m.id, partId: m.partId, role: m.role, name: m.name } : null
@@ -139,6 +150,17 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
     // 변경 유무만 확인하는 경량 폴링용 — 전체 상태 전송 없이 버전만
     'GET /api/version': async (_req, res) => json(res, 200, { version: stateVersion(db) }),
 
+    // 실시간 알림 스트림 — 연결 직후 현재 버전을 알려주고, 변경 때마다 새 버전을 밀어 준다
+    'GET /api/events': async (req, res) => {
+      res.writeHead(200, {
+        'content-type': 'text/event-stream', 'cache-control': 'no-store',
+        connection: 'keep-alive', 'x-accel-buffering': 'no',
+      })
+      res.write(`data: ${JSON.stringify({ version: stateVersion(db) })}\n\n`)
+      sseClients.add(res)
+      req.on('close', () => sseClients.delete(res))
+    },
+
     // 변경분만 보낸다 — 서로 다른 항목을 고친 두 사람의 작업이 모두 남는다
     'POST /api/ops': async (req, res, memberId) => {
       const { ops } = await readBody(req)
@@ -150,6 +172,7 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
       }
       try {
         const { version, conflicts } = applyOps(db, ops, actor)
+        broadcast(version)
         return json(res, 200, { version, conflicts, state: readState(db, actor.partId) })
       } catch (e) {
         return json(res, e?.status === 403 ? 403 : 400, { error: String(e.message ?? e) })
@@ -172,6 +195,7 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
         data: { id: memberId, partId: actor.partId, name: name.trim(), employeeNo: no, role: role === 'LEADER' ? 'LEADER' : 'MEMBER' },
       }])
       setPassword(db, memberId, initialPasswordFor(no), { mustChange: true })
+      broadcast(stateVersion(db))
       return json(res, 200, { memberId, initialPassword: initialPasswordFor(no) })
     },
 
@@ -192,6 +216,7 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
       if (mustChangePassword(db, memberId) || !hasPassword(db, memberId)) {
         setPassword(db, memberId, initialPasswordFor(no), { mustChange: true })
       }
+      broadcast(stateVersion(db))
       return json(res, 200, { ok: true, initialPassword: initialPasswordFor(no) })
     },
 
@@ -262,7 +287,12 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
     try {
       if (handlers[key]) return await handlers[key](req, res)
       if (authed[key]) {
-        const memberId = memberIdForToken(db, bearer(req))
+        // EventSource는 헤더를 못 붙인다 — 이벤트 스트림만 쿼리 토큰을 허용한다
+        let token = bearer(req)
+        if (!token && path === '/api/events') {
+          token = new URLSearchParams((req.url ?? '').split('?')[1] ?? '').get('token')
+        }
+        const memberId = memberIdForToken(db, token)
         if (!memberId) return json(res, 401, { error: '로그인이 필요합니다.' })
         return await authed[key](req, res, memberId)
       }
@@ -272,6 +302,15 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
       return json(res, 500, { error: String(e?.message ?? e) })
     }
   })
+
+  // 종료 시 열린 이벤트 스트림을 먼저 닫는다 — close()가 연결 종료를 기다리며 멈추지 않게
+  const originalClose = server.close.bind(server)
+  server.close = (cb) => {
+    clearInterval(heartbeat)
+    for (const res of sseClients) res.end()
+    sseClients.clear()
+    return originalClose(cb)
+  }
 
   return { server, db }
 }

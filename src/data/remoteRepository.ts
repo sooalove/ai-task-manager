@@ -18,6 +18,8 @@ export interface Op {
   data?: unknown
   /** 낙관적 잠금 기준 — 내가 마지막으로 본 행의 updatedAt. 서버가 불일치 시 덮지 않고 conflict로 알린다 */
   baseUpdatedAt?: string
+  /** 공동 편집용 공통 출발점 — TASK만. 서버가 불일치 시 이걸 기준으로 3-way 병합해 양쪽 편집을 살린다 */
+  base?: unknown
 }
 
 /**
@@ -38,6 +40,7 @@ export function diffState(prev: AppData | null, next: AppData): Op[] {
       if (!old || JSON.stringify(old) !== JSON.stringify(row)) {
         const op: Op = { op: 'upsert', collection: c, id, data: row }
         if (typeof old?.updatedAt === 'string') op.baseUpdatedAt = old.updatedAt
+        if (c === 'tasks' && old) op.base = old // 서버 3-way 병합의 공통 출발점
         ops.push(op)
       }
     }
@@ -84,6 +87,7 @@ export class RemoteRepository implements Repository {
   private inFlight = false
   private version = 0
   private poller: ReturnType<typeof setInterval> | null = null
+  private events: EventSource | null = null
   /** 서버가 알려준 내 구성원 id */
   memberId: string | undefined
   /** 초기 비밀번호 상태 — 첫 로그인에서 변경해야 한다 */
@@ -184,6 +188,27 @@ export class RemoteRepository implements Repository {
     this.pushed = serverTruth
     this.cache = next
     this.opts.onRemoteChange?.(next)
+  }
+
+  /**
+   * 실시간 수신 — 서버가 변경을 적용할 때마다 새 버전을 밀어 주면 바로 당겨 받는다.
+   * 연결이 끊겨도 EventSource가 스스로 재접속하고, 폴링이 안전망으로 남는다.
+   */
+  startLive() {
+    if (typeof EventSource === 'undefined') return // 구형 환경 — 폴링만으로 동작
+    this.stopLive()
+    const es = new EventSource(this.url(`/api/events?token=${encodeURIComponent(this.opts.token)}`))
+    es.onmessage = (e) => {
+      try {
+        const { version } = JSON.parse(e.data as string) as { version: number }
+        if (version !== this.version) void this.pull()
+      } catch { /* 형식이 어긋난 이벤트는 무시 — 다음 폴링이 받쳐 준다 */ }
+    }
+    this.events = es
+  }
+  stopLive() {
+    this.events?.close()
+    this.events = null
   }
 
   /** 다른 사람이 바꾼 내용을 주기적으로 받아온다 */

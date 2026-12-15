@@ -617,3 +617,120 @@ describe('마이그레이션 v3 — 필요사항을 상세내용으로 병합', 
     expect(tp.children[0].prerequisites).toBeUndefined()
   })
 })
+
+// ── 실시간 공동 편집: 동시 편집 병합 + SSE 알림
+
+async function setupWithTask(base) {
+  const s = await setup(base)
+  const { token, partId } = s.body
+  const auth = { authorization: `Bearer ${token}` }
+  const task = {
+    id: 'T1', partId, parentTaskId: undefined, cycleType: 'SINGLE', title: '데이터 추출',
+    startDate: '2026-12-14', endDate: '2026-12-16', status: 'TODO', estimatedHours: 3, progress: 0,
+    checklist: [{ id: 'c1', text: '권한 신청', done: false }, { id: 'c2', text: '쿼리 작성', done: false }],
+    description: '줄1\n줄2\n줄3', createdAt: 'T0', updatedAt: 'T0',
+  }
+  await api(base, '/api/ops', {
+    method: 'POST', headers: auth,
+    body: { ops: [{ op: 'upsert', collection: 'tasks', id: 'T1', data: task }] },
+  })
+  const push = (doc, extra = {}) => api(base, '/api/ops', {
+    method: 'POST', headers: auth,
+    body: { ops: [{ op: 'upsert', collection: 'tasks', id: 'T1', data: doc, baseUpdatedAt: 'T0', base: task, ...extra }] },
+  })
+  return { token, partId, auth, task, push }
+}
+
+describe('동시 편집 병합 — 같은 TASK를 두 사람이 고쳐도 덮지 않는다', () => {
+  it('상세 내용의 서로 다른 줄 수정이 모두 남고 conflict가 아니다', async () => {
+    const { base } = ctx
+    const { task, push } = await setupWithTask(base)
+    await push({ ...task, description: '줄1 고침\n줄2\n줄3', updatedAt: 'TA' })
+    const r = await push({ ...task, description: '줄1\n줄2\n줄3 고침', updatedAt: 'TB' })
+    const body = await r.json()
+    expect(body.conflicts ?? []).toEqual([])
+    const saved = body.state.tasks.find((t) => t.id === 'T1')
+    expect(saved.description).toBe('줄1 고침\n줄2\n줄3 고침')
+  })
+
+  it('서로 다른 체크 항목을 동시에 체크하면 둘 다 체크된다', async () => {
+    const { base } = ctx
+    const { task, push } = await setupWithTask(base)
+    await push({ ...task, checklist: [{ id: 'c1', text: '권한 신청', done: true }, task.checklist[1]], updatedAt: 'TA' })
+    const r = await push({ ...task, checklist: [task.checklist[0], { id: 'c2', text: '쿼리 작성', done: true }], updatedAt: 'TB' })
+    const body = await r.json()
+    expect(body.conflicts ?? []).toEqual([])
+    const saved = body.state.tasks.find((t) => t.id === 'T1')
+    expect(saved.checklist).toEqual([
+      { id: 'c1', text: '권한 신청', done: true },
+      { id: 'c2', text: '쿼리 작성', done: true },
+    ])
+  })
+
+  it('한쪽의 진행률 변경과 다른 쪽의 상세 수정이 둘 다 남는다', async () => {
+    const { base } = ctx
+    const { task, push } = await setupWithTask(base)
+    await push({ ...task, progress: 60, status: 'IN_PROGRESS', updatedAt: 'TA' })
+    const r = await push({ ...task, description: '줄1\n줄2\n줄3\n추가 메모', updatedAt: 'TB' })
+    const saved = (await r.json()).state.tasks.find((t) => t.id === 'T1')
+    expect(saved.progress).toBe(60)
+    expect(saved.status).toBe('IN_PROGRESS')
+    expect(saved.description).toBe('줄1\n줄2\n줄3\n추가 메모')
+  })
+
+  it('base가 없으면 기존처럼 conflict로 알리고 덮지 않는다', async () => {
+    const { base } = ctx
+    const { task, push } = await setupWithTask(base)
+    await push({ ...task, description: 'A', updatedAt: 'TA' })
+    const r = await push({ ...task, description: 'B', updatedAt: 'TB' }, { base: undefined })
+    const body = await r.json()
+    expect(body.conflicts).toEqual([{ collection: 'tasks', id: 'T1' }])
+    expect(body.state.tasks.find((t) => t.id === 'T1').description).toBe('A')
+  })
+})
+
+describe('실시간 알림 (SSE)', () => {
+  it('변경이 적용되면 접속한 스트림으로 새 버전이 밀려온다', async () => {
+    const { base } = ctx
+    const { token, auth, task } = await setupWithTask(base)
+    const res = await fetch(`${base}/api/events?token=${token}`)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toContain('text/event-stream')
+    const reader = res.body.getReader()
+    const td = new TextDecoder()
+    let buf = ''
+    const readEvent = async () => {
+      while (!buf.includes('\n\n')) {
+        const { value, done } = await reader.read()
+        if (done) throw new Error('stream closed')
+        buf += td.decode(value)
+      }
+      const idx = buf.indexOf('\n\n')
+      const ev = buf.slice(0, idx)
+      buf = buf.slice(idx + 2)
+      return ev
+    }
+    const first = await readEvent() // 접속 직후 현재 버전을 알려준다
+    expect(first).toMatch(/version/)
+    const before = JSON.parse(first.replace(/^data: /, '')).version
+    await api(base, '/api/ops', {
+      method: 'POST', headers: auth,
+      body: { ops: [{ op: 'upsert', collection: 'tasks', id: 'T1', data: { ...task, progress: 10, updatedAt: 'TX' } }] },
+    })
+    const second = await readEvent()
+    expect(JSON.parse(second.replace(/^data: /, '')).version).toBeGreaterThan(before)
+    await reader.cancel()
+  })
+
+  it('토큰 없이 이벤트 스트림은 거부된다', async () => {
+    const res = await fetch(`${ctx.base}/api/events`)
+    expect(res.status).toBe(401)
+  })
+
+  it('쿼리 토큰은 이벤트 스트림에서만 통한다 (다른 API는 헤더 필수)', async () => {
+    const { base } = ctx
+    const { token } = await setupWithTask(base)
+    const res = await fetch(`${base}/api/state?token=${token}`)
+    expect(res.status).toBe(401)
+  })
+})

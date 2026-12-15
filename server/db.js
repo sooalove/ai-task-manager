@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomUUID, scryptSync, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { mergeTask } from './merge.js'
 
 /** 공유 컬렉션: 클라이언트 AppData의 배열 필드와 1:1 */
 export const COLLECTIONS = ['parts', 'members', 'tasks', 'templates', 'capacityOverrides', 'settings', 'feedback']
@@ -414,12 +415,18 @@ export function applyOps(db, ops, actor = null) {
           }
         }
         validateRow(o.collection, data)
-        // 낙관적 잠금 — 내가 본 이후 다른 사람이 고쳤으면 덮어쓰지 않고 알려준다
+        // 낙관적 잠금 — 내가 본 이후 다른 사람이 고쳤으면 덮어쓰지 않는다.
+        // 단, TASK는 공통 출발점(base)이 오면 3-way 병합해 두 사람의 편집을 모두 살린다 (공동 편집).
         if (o.baseUpdatedAt !== undefined) {
           const ex = getEntity(db, o.collection, o.id)
           if (ex && ex.updatedAt !== undefined && ex.updatedAt !== o.baseUpdatedAt) {
-            conflicts.push({ collection: o.collection, id: o.id })
-            continue
+            if (o.collection === 'tasks' && o.base && typeof o.base === 'object') {
+              data = mergeTask(o.base, ex, data)
+              validateRow(o.collection, data)
+            } else {
+              conflicts.push({ collection: o.collection, id: o.id })
+              continue
+            }
           }
         }
         upsert.run(o.collection, o.id, JSON.stringify(data), nowISO())
