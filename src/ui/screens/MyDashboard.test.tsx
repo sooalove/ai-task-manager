@@ -827,3 +827,23 @@ describe('챙겨야 할 TASK 카드', () => {
     expect(screen.getByText(/지금 챙길 TASK가 없습니다/)).toBeInTheDocument()
   })
 })
+
+describe('패널 상위 TASK 표시', () => {
+  beforeEach(() => {
+    resetSessionView()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-09T10:00:00'))
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => { vi.useRealTimers(); cleanup() })
+
+  it('하위 TASK 패널 헤더에 상위 TASK가 보이고, 클릭하면 상위로 이동한다', () => {
+    render(<MyDashboard />)
+    fireEvent.click(screen.getByRole('button', { name: '일' })) // 자동 선택 = 운영 배포 및 점검 (CRM 배포의 하위)
+    const crumb = screen.getByRole('button', { name: '상위 TASK로 이동: CRM 시스템 배포' })
+    expect(crumb).toBeInTheDocument()
+    fireEvent.click(crumb)
+    // 상위가 패널에 열린다 — 하위 목록이 보인다
+    expect(screen.getByTestId('task-detail-panel').textContent).toContain('하위 TASK')
+  })
+})

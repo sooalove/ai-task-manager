@@ -55,6 +55,18 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
     <section data-testid="task-detail-panel" className="flex min-w-0 flex-col rounded-ctl border border-line bg-surface">
       {/* ① 헤더 — 무엇을·어디까지 */}
       <header className="flex flex-col gap-1.5 border-b border-line px-4 py-3">
+        {parentTask && (
+          // 하위 TASK는 상위 맥락이 먼저 보여야 한다 — 클릭하면 상위로 이동
+          <button
+            aria-label={`상위 TASK로 이동: ${parentTask.title}`}
+            className="flex min-w-0 items-center gap-1 self-start text-[11px] font-medium text-ink-faint underline-offset-2 hover:text-ink hover:underline"
+            onClick={() => onSelect?.(parentTask.id)}
+          >
+            <span aria-hidden>↰</span>
+            <span className="min-w-0 truncate">{parentTask.title}</span>
+            <span aria-hidden>›</span>
+          </button>
+        )}
         <div className="flex flex-wrap items-center gap-1.5">
           {chips.map((l) => <Badge key={l} tone="blue">{l}</Badge>)}
           <h3 className={`min-w-0 flex-1 text-[15px] font-bold tracking-tight ${
