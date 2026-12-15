@@ -177,3 +177,17 @@ describe('게시판 마크다운 (작성 경험 개편)', () => {
     expect(screen.getByRole('toolbar', { name: '답글 서식' })).toBeInTheDocument()
   })
 })
+
+describe('게시판 닫기 접근성', () => {
+  afterEach(() => cleanup())
+
+  it('스크롤 위치와 무관하게 보이는 하단 닫기 버튼이 있다', () => {
+    seedAs('박대리')
+    render(<FeedbackWidget />)
+    openBoard()
+    const bottomClose = screen.getByRole('button', { name: '게시판 닫기' })
+    expect(bottomClose).toBeInTheDocument()
+    fireEvent.click(bottomClose)
+    expect(screen.queryByText('개선 요청 게시판')).toBeNull()
+  })
+})

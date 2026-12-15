@@ -1,9 +1,11 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 
-export function Modal({ title, onClose, children }: {
+export function Modal({ title, onClose, children, footer }: {
   title: string
   onClose: () => void
   children: ReactNode
+  /** 스크롤 영역 밖(하단 고정)에 둘 버튼 줄 — 긴 내용에서도 항상 보인다 */
+  footer?: ReactNode
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -68,7 +70,14 @@ export function Modal({ title, onClose, children }: {
             aria-label="닫기"
           >✕</button>
         </div>
-        <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        {/* overflow-anchor 차단: 입력칸을 늘릴 때 브라우저가 스크롤을 따라 내려
+            위 내용이 사라진 것처럼 보이는 현상 방지 */}
+        <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4 [overflow-anchor:none]">{children}</div>
+        {footer && (
+          <div className="flex items-center justify-end gap-2 rounded-b-card border-t border-line bg-surface px-5 py-2.5">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   )

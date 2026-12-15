@@ -38,7 +38,10 @@ export function MarkdownField({
     e.preventDefault() // 드래그 중 텍스트 선택 방지
     const startY = e.clientY
     const startH = height ?? ref.current?.offsetHeight ?? 0
-    const onMove = (ev: PointerEvent) => setHeight(Math.max(MIN_HEIGHT, startH + ev.clientY - startY))
+    // 상한: 뷰포트 60% — 모달·패널 안에서 머리글(닫기 버튼)이 밀려나지 않게
+    const maxH = Math.round((typeof window !== 'undefined' ? window.innerHeight : 800) * 0.6)
+    const onMove = (ev: PointerEvent) =>
+      setHeight(Math.min(maxH, Math.max(MIN_HEIGHT, startH + ev.clientY - startY)))
     const onUp = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)

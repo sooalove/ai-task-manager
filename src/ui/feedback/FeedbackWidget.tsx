@@ -78,7 +78,15 @@ export function FeedbackWidget() {
         )}
       </button>
       {open && (
-        <Modal title="개선 요청 게시판" onClose={close}>
+        <Modal
+          title="개선 요청 게시판"
+          onClose={close}
+          footer={
+            <button className="btn btn-ghost px-3 py-1 text-xs" aria-label="게시판 닫기" onClick={close}>
+              닫기
+            </button>
+          }
+        >
           {view.kind === 'list' && (
             <BoardList posts={posts} onOpen={(id) => setView({ kind: 'detail', id })} onNew={() => setView({ kind: 'new' })} />
           )}

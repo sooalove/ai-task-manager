@@ -208,3 +208,16 @@ describe('MarkdownField 높이 조절 핸들', () => {
     expect((screen.getByLabelText('상세 내용') as HTMLTextAreaElement).style.height).toBe('250px')
   })
 })
+
+describe('MarkdownField 높이 상한', () => {
+  afterEach(() => cleanup())
+
+  it('화면보다 크게는 늘어나지 않는다 (뷰포트 60% 상한)', () => {
+    render(<MarkdownField name="상세 내용" value="" onChange={() => {}} />)
+    fireEvent.pointerDown(screen.getByRole('separator', { name: '상세 내용 입력창 높이 조절' }), { clientY: 0 })
+    fireEvent.pointerMove(window, { clientY: 5000 }) // 바닥 끝까지 드래그
+    fireEvent.pointerUp(window)
+    const cap = Math.round(window.innerHeight * 0.6)
+    expect((screen.getByLabelText('상세 내용') as HTMLTextAreaElement).style.height).toBe(`${cap}px`)
+  })
+})
