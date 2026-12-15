@@ -41,6 +41,9 @@ export function ServerLoginScreen({ empty, onReady }: { empty: boolean; onReady:
         <BrandMark size={60} className="drop-shadow-sm" />
         <div>
           <h1 className="font-brand text-[26px] font-black tracking-[-0.03em]">합(HAP)</h1>
+          <p className="mt-1.5 text-xs font-semibold tracking-[0.08em] text-ink-faint">
+            HAP = <b className="text-ink-soft">H</b>armony · <b className="text-ink-soft">A</b>utomation · <b className="text-ink-soft">P</b>artnership
+          </p>
           <p className="mt-1 text-[15px] text-ink-soft">사람 사이의 합(Harmony) · 일정의 합계(Automation) · 힘을 합치다(Partnership)</p>
           <p className="mt-1.5 text-sm text-ink-soft">{caption}</p>
         </div>
