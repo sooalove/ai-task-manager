@@ -203,3 +203,16 @@ describe('모달 포털', () => {
     expect(container.contains(dialog)).toBe(false) // 포털 — 트리거 위치와 분리
   })
 })
+
+describe('실수 클릭 보호', () => {
+  afterEach(() => cleanup())
+
+  it('모달 바깥(배경)을 클릭해도 닫히지 않는다 — 입력 중 내용 보호', () => {
+    seedAs('박대리')
+    render(<FeedbackWidget />)
+    openBoard()
+    const dialog = screen.getByRole('dialog', { name: '개선 요청 게시판' })
+    fireEvent.click(dialog.parentElement!) // 배경 오버레이 클릭
+    expect(screen.getByRole('dialog', { name: '개선 요청 게시판' })).toBeInTheDocument()
+  })
+})

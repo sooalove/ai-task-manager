@@ -52,18 +52,16 @@ export function Modal({ title, onClose, children, footer }: {
 
   // 포털: 트리거가 어디에 있든(backdrop-filter가 걸린 헤더 안이라도) 오버레이는
   // 항상 뷰포트 기준이어야 한다 — fixed는 filter/transform 조상에 갇힌다
+  // 배경 클릭으로는 닫지 않는다 — 한창 입력하다 실수로 바깥을 눌러
+  // 작성 내용이 날아가는 사고 방지. 닫기는 ✕·하단 닫기·Esc로만.
   return createPortal(
-    <div
-      className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4 backdrop-blur-[2px]"
-      onClick={onClose}
-    >
+    <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-ink/45 p-4 backdrop-blur-[2px]">
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         className="animate-pop-in flex max-h-[90vh] w-full max-w-xl flex-col rounded-card border border-line bg-surface shadow-pop"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between rounded-t-card border-b border-line bg-surface px-5 py-3.5">
           <h2 className="text-[15px] font-bold tracking-tight">{title}</h2>
