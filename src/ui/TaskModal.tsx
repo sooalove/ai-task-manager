@@ -612,6 +612,14 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             </div>
           </>
         )}
+        <MarkdownField
+          name="상세 내용"
+          value={description}
+          onChange={setDescription}
+          initialPreview={Boolean(editing?.description?.trim())}
+          rows={10}
+          placeholder={'마크다운으로 적을 수 있습니다 — # 제목, - 목록, - [ ] 체크, **굵게**, `코드`, [링크](https://…)'}
+        />
         {/* 체크리스트는 단건 입력일 때만 — 하위 일괄/상위 롤업은 하위가 가진다 */}
         {!hasChildRows && !(isParent && view) && (
             <div className="flex flex-col gap-2 rounded-ctl border border-line bg-sunken/60 p-3">
@@ -648,14 +656,6 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
               </div>
             </div>
         )}
-        <MarkdownField
-          name="상세 내용"
-          value={description}
-          onChange={setDescription}
-          initialPreview={Boolean(editing?.description?.trim())}
-          rows={10}
-          placeholder={'마크다운으로 적을 수 있습니다 — # 제목, - 목록, - [ ] 체크, **굵게**, `코드`, [링크](https://…)'}
-        />
         {isComposeMode && (
           <div className="flex flex-col gap-2 rounded-ctl border border-accent-soft p-3">
             <div className="flex items-center justify-between">

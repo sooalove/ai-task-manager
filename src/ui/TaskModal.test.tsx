@@ -682,15 +682,15 @@ describe('TASK 수정 팝업 필드 순서', () => {
   })
   afterEach(() => cleanup())
 
-  it('계획값(기간·공수)이 먼저 오고, 체크리스트 → 상세 내용 순서다', () => {
+  it('계획값(기간·공수)이 먼저 오고, 상세 내용 → 체크리스트 순서다', () => {
     render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
     const after = (a: Element, b: Element) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     const start = screen.getByLabelText(/시작일/)
     const checklist = screen.getByText('체크리스트')
     const desc = screen.getByLabelText('상세 내용')
-    expect(after(start, checklist)).toBe(true)
-    expect(after(checklist, desc)).toBe(true)
+    expect(after(start, desc)).toBe(true)
+    expect(after(desc, checklist)).toBe(true)
   })
 
   it('신규 TASK의 상세 내용은 설정의 기본 양식으로 시작한다', () => {

@@ -93,7 +93,21 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
           />
         )}
 
-        {/* ③ 완료 조건 체크리스트 — 실행의 본체. 없으면 수동 진행률 */}
+        {/* ③ 상세 내용 — 마크다운 본문. 팝업 없이 바로 수정 (입력 즉시 저장) */}
+        <MarkdownField
+          key={`desc-${t.id}`}
+          name="상세 내용"
+          value={t.description ?? ''}
+          onChange={(v) => saveField({ description: v || undefined })}
+          initialPreview={Boolean(t.description?.trim())}
+          escapeAction="preview"
+          placeholder={'마크다운 지원 — # 제목, - 목록, - [ ] 체크, **굵게**'}
+        />
+        {saveNote && (saveNote.ok
+          ? <p role="status" className="m-0 text-[11px] font-medium text-load-ok-text">✓ 저장됨</p>
+          : <p role="alert" className="m-0 text-[11px] font-medium text-risk-text">⚠ 저장되지 않았습니다 — {saveNote.msg}</p>)}
+
+        {/* ④ 체크리스트 — 실행의 본체. 없으면 수동 진행률 */}
         {!view.isParent && (
           t.checklist.length > 0 ? (
             <div className="flex flex-col gap-1.5">
@@ -123,20 +137,6 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
             )
           )
         )}
-
-        {/* ④ 상세 내용 — 마크다운 본문. 팝업 없이 바로 수정 (입력 즉시 저장) */}
-        <MarkdownField
-          key={`desc-${t.id}`}
-          name="상세 내용"
-          value={t.description ?? ''}
-          onChange={(v) => saveField({ description: v || undefined })}
-          initialPreview={Boolean(t.description?.trim())}
-          escapeAction="preview"
-          placeholder={'마크다운 지원 — # 제목, - 목록, - [ ] 체크, **굵게**'}
-        />
-        {saveNote && (saveNote.ok
-          ? <p role="status" className="m-0 text-[11px] font-medium text-load-ok-text">✓ 저장됨</p>
-          : <p role="alert" className="m-0 text-[11px] font-medium text-risk-text">⚠ 저장되지 않았습니다 — {saveNote.msg}</p>)}
 
         {/* ⑤ 하위 TASK — 상위 선택 시 */}
         {view.isParent && (
