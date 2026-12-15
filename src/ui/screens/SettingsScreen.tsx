@@ -3,6 +3,7 @@ import type { CycleType } from '../../types'
 import { CYCLE_TYPES } from '../../types'
 import { partData, useAppStore } from '../../store/useAppStore'
 import { CYCLE_LABEL } from '../format'
+import { MarkdownField } from '../markdown/MarkdownField'
 import { isServerMode, serverAddMember, serverSetEmployeeNo, serverSetPassword } from '../../data/backend'
 
 type Note = { text: string; tone: 'ok' | 'error' } | null
@@ -328,6 +329,20 @@ export function SettingsScreen() {
           ))}
         </div>
         <p className="text-xs leading-5 text-ink-faint">다음 주기 생성 방식: 수동 (템플릿 화면의 [다음 주기 생성] 버튼) — 자동 생성은 2차 범위</p>
+      </Section>
+
+      <Section title="신규 TASK 기본 양식" locked={!canManage}>
+        <p className="text-xs leading-5 text-ink-faint">
+          새 TASK를 만들 때 <b>상세 내용</b>에 기본으로 채워지는 마크다운 양식입니다. 비워 두면 빈칸으로 시작합니다.
+        </p>
+        <MarkdownField
+          name="TASK 기본 양식"
+          value={settings.taskDescriptionTemplate ?? ''}
+          onChange={(v) => store.updateSettings({ taskDescriptionTemplate: v || undefined })}
+          initialPreview={Boolean(settings.taskDescriptionTemplate?.trim())}
+          rows={8}
+          placeholder={'예:\n# 배경\n\n# 할 일\n\n# 확인 사항'}
+        />
       </Section>
 
       <CustomFieldsSection />

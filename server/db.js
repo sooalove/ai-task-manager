@@ -65,6 +65,32 @@ export const DB_MIGRATIONS = [
       }
     },
   },
+  // v3: '필요 사항' 필드 폐지 — 기존 내용을 잃지 않도록 상세내용(description) 앞에 섹션으로 병합한다
+  {
+    version: 3,
+    name: 'merge-prerequisites-into-description',
+    up: (db) => {
+      const merge = (doc) => {
+        const pre = typeof doc.prerequisites === 'string' ? doc.prerequisites.trim() : ''
+        if ('prerequisites' in doc) delete doc.prerequisites
+        if (!pre) return
+        const head = `## 필요 사항\n\n${pre}`
+        doc.description = doc.description?.trim() ? `${head}\n\n${doc.description}` : head
+      }
+      for (const collection of ['tasks', 'templates']) {
+        const rows = db.prepare('SELECT id, data FROM entities WHERE collection = ?').all(collection)
+        const update = db.prepare('UPDATE entities SET data = ? WHERE collection = ? AND id = ?')
+        for (const r of rows) {
+          const doc = JSON.parse(r.data)
+          const before = JSON.stringify(doc)
+          merge(doc)
+          if (Array.isArray(doc.children)) doc.children.forEach(merge)
+          const after = JSON.stringify(doc)
+          if (after !== before) update.run(after, collection, r.id)
+        }
+      }
+    },
+  },
 ]
 export const CURRENT_DB_VERSION = DB_MIGRATIONS[DB_MIGRATIONS.length - 1].version
 

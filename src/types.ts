@@ -66,7 +66,6 @@ export interface Task {
   cycleType: CycleType // 하위 TASK는 상위 값을 상속해 저장
   title: string
   description?: string
-  prerequisites?: string
   assigneeId?: ID
   startDate: string // 'yyyy-MM-dd'
   endDate: string
@@ -91,7 +90,6 @@ export interface TemplateChecklistItem {
 export interface TemplateChild {
   title: string
   description?: string
-  prerequisites?: string
   estimatedHours: number
   checklist: TemplateChecklistItem[]
   defaultAssigneeId?: ID
@@ -114,7 +112,6 @@ export interface TaskTemplate {
   cycleType: Exclude<CycleType, 'SINGLE'>
   title: string
   description?: string
-  prerequisites?: string
   estimatedHours: number
   checklist: TemplateChecklistItem[]
   children: TemplateChild[]
@@ -183,4 +180,6 @@ export interface PartSettings {
   enabledCycleTypes: CycleType[]
   cycleGenerationMode: 'MANUAL'
   customFields: CustomField[]
+  /** 신규 TASK의 상세 내용에 기본으로 채워 넣는 마크다운 템플릿 (파트 공통 양식) */
+  taskDescriptionTemplate?: string
 }

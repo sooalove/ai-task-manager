@@ -54,7 +54,6 @@ describe('TaskModal', () => {
     const r = store.createTask({
       title: '주간 상위',
       description: '',
-      prerequisites: '',
       cycleType: 'WEEKLY',
       assigneeId: '',
       startDate: '2026-12-07',
@@ -674,23 +673,6 @@ describe('상세 내용 마크다운', () => {
     expect(screen.getByText('내용')).toBeInTheDocument()
   })
 
-  it('필요 사항도 마크다운 — 기존 TASK는 미리보기 기본, 작성 탭에서 원문 수정', () => {
-    const store = useAppStore.getState()
-    const crm = store.data.tasks.find((t) => t.title === 'CRM 시스템 배포')!
-    store.updateTask(crm.id, { prerequisites: '- [ ] DW 접근 권한\n\n**사전** 협의 필요' })
-    render(<TaskModal state={{ mode: 'edit', taskId: crm.id }} onClose={() => {}} onSwitch={() => {}} />)
-    expect(screen.getByText('사전').tagName).toBe('STRONG')
-    expect(screen.getByText('DW 접근 권한').closest('li')!.textContent).toContain('☐')
-    fireEvent.click(screen.getByRole('button', { name: '필요 사항 작성' }))
-    expect(screen.getByLabelText('필요 사항')).toHaveValue('- [ ] DW 접근 권한\n\n**사전** 협의 필요')
-  })
-
-  it('새 TASK의 필요 사항은 작성 탭이 기본이고 미리보기로 서식을 확인한다', () => {
-    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
-    fireEvent.change(screen.getByLabelText('필요 사항'), { target: { value: '> 보안팀 승인' } })
-    fireEvent.click(screen.getByRole('button', { name: '필요 사항 미리보기' }))
-    expect(screen.getByText('보안팀 승인').closest('blockquote')).not.toBeNull()
-  })
 })
 
 
@@ -700,24 +682,41 @@ describe('TASK 수정 팝업 필드 순서', () => {
   })
   afterEach(() => cleanup())
 
-  it('필요 사항이 상세 내용보다 먼저 온다 (착수 전 확인이 먼저)', () => {
-    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
-    const pre = screen.getByLabelText('필요 사항')
-    const desc = screen.getByLabelText('상세 내용')
-    // DOCUMENT_POSITION_FOLLOWING(4): desc가 pre 뒤에 있다
-    expect(pre.compareDocumentPosition(desc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  it('계획값(기간·공수)이 서술 필드보다 먼저 오고, 블록 순서가 실행 패널과 같다', () => {
+  it('계획값(기간·공수)이 먼저 오고, 체크리스트 → 상세 내용 순서다', () => {
     render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
     const after = (a: Element, b: Element) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
     const start = screen.getByLabelText(/시작일/)
-    const pre = screen.getByLabelText('필요 사항')
-    const checklist = screen.getByText('완료 조건 체크리스트')
+    const checklist = screen.getByText('체크리스트')
     const desc = screen.getByLabelText('상세 내용')
-    expect(after(start, pre)).toBe(true) // 기간이 먼저 — 첫 화면에 필수값
-    expect(after(pre, checklist)).toBe(true) // 필요 사항 → 완료 조건
-    expect(after(checklist, desc)).toBe(true) // 완료 조건 → 상세 (패널과 동일)
+    expect(after(start, checklist)).toBe(true)
+    expect(after(checklist, desc)).toBe(true)
+  })
+
+  it('신규 TASK의 상세 내용은 설정의 기본 양식으로 시작한다', () => {
+    const d = useAppStore.getState().data
+    useAppStore.setState({
+      data: {
+        ...d,
+        settings: d.settings.map((s) =>
+          (s.partId === d.currentPartId ? { ...s, taskDescriptionTemplate: '# 배경\n\n# 할 일' } : s)),
+      },
+    })
+    render(<TaskModal state={{ mode: 'create' }} onClose={() => {}} onSwitch={() => {}} />)
+    expect(screen.getByLabelText('상세 내용')).toHaveValue('# 배경\n\n# 할 일')
+  })
+
+  it('기존 TASK 편집에는 기본 양식이 끼어들지 않는다', () => {
+    const d = useAppStore.getState().data
+    const crm = d.tasks.find((t) => t.title === 'CRM 시스템 배포')!
+    useAppStore.setState({
+      data: {
+        ...d,
+        settings: d.settings.map((s) =>
+          (s.partId === d.currentPartId ? { ...s, taskDescriptionTemplate: '# 양식' } : s)),
+      },
+    })
+    render(<TaskModal state={{ mode: 'edit', taskId: crm.id }} onClose={() => {}} onSwitch={() => {}} />)
+    expect(screen.queryByDisplayValue('# 양식')).toBeNull()
   })
 })

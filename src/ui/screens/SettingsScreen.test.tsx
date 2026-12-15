@@ -230,3 +230,20 @@ describe('서버 모드 권한 가드 (2차 진단 P1-②·⑪)', () => {
     expect(screen.queryByText('파트 추가')).toBeNull()
   })
 })
+
+describe('신규 TASK 기본 양식', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => cleanup())
+
+  it('설정에서 TASK 기본 양식을 정의하면 저장된다', () => {
+    loginAs('김파트장')
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByRole('button', { name: 'TASK 기본 양식 작성' }))
+    fireEvent.change(screen.getByLabelText('TASK 기본 양식'), { target: { value: '# 배경\n\n# 확인 사항' } })
+    const d = useAppStore.getState().data
+    const s = d.settings.find((x) => x.partId === d.currentPartId)!
+    expect(s.taskDescriptionTemplate).toBe('# 배경\n\n# 확인 사항')
+  })
+})

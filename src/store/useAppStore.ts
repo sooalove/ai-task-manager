@@ -20,7 +20,6 @@ import type {
 export interface TaskInput {
   title: string
   description?: string
-  prerequisites?: string
   cycleType: CycleType
   assigneeId?: ID
   startDate: string
@@ -61,8 +60,8 @@ export type TemplateSaveResult =
 
 /** 두 템플릿 내용을 비교해 사람이 읽는 변경 요약을 만든다 */
 export function diffTemplate(
-  before: Pick<TaskTemplate, 'title' | 'description' | 'prerequisites' | 'estimatedHours' | 'checklist' | 'children' | 'cycleType' | 'defaultAssigneeId'> | undefined,
-  after: Pick<TaskTemplate, 'title' | 'description' | 'prerequisites' | 'estimatedHours' | 'checklist' | 'children' | 'cycleType' | 'defaultAssigneeId'>,
+  before: Pick<TaskTemplate, 'title' | 'description' | 'estimatedHours' | 'checklist' | 'children' | 'cycleType' | 'defaultAssigneeId'> | undefined,
+  after: Pick<TaskTemplate, 'title' | 'description' | 'estimatedHours' | 'checklist' | 'children' | 'cycleType' | 'defaultAssigneeId'>,
 ): string[] {
   if (!before) return ['템플릿 생성']
   const out: string[] = []
@@ -72,7 +71,6 @@ export function diffTemplate(
     out.push(`예상 공수: ${before.estimatedHours}h → ${after.estimatedHours}h`)
   }
   if ((before.description ?? '') !== (after.description ?? '')) out.push('상세 내용 변경')
-  if ((before.prerequisites ?? '') !== (after.prerequisites ?? '')) out.push('필요 사항 변경')
   if (before.defaultAssigneeId !== after.defaultAssigneeId) out.push('기본 담당자 변경')
   const bc = before.checklist.map((c) => c.text)
   const ac = after.checklist.map((c) => c.text)
@@ -504,7 +502,7 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
         const created: Task[] = occ.map((o) => ({
           id: newId(), partId: d.currentPartId!,
           cycleType: input.cycleType, title: input.title,
-          description: input.description, prerequisites: input.prerequisites,
+          description: input.description,
           assigneeId: input.assigneeId,
           startDate: o.start, endDate: o.end,
           status: 'TODO', estimatedHours: input.estimatedHours, progress: 0,
@@ -574,7 +572,6 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
           cycleType: t.cycleType,
           title: `${t.title} (${i + 1}차)`,
           description: t.description,
-          prerequisites: t.prerequisites,
           assigneeId: t.assigneeId,
           startDate: p.start,
           endDate: p.end,
@@ -650,7 +647,6 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
         const merged: TaskInput = {
           title: patch.title ?? prev.title,
           description: 'description' in patch ? patch.description : prev.description,
-          prerequisites: 'prerequisites' in patch ? patch.prerequisites : prev.prerequisites,
           cycleType: patch.cycleType ?? prev.cycleType,
           assigneeId: 'assigneeId' in patch ? patch.assigneeId : prev.assigneeId,
           startDate: patch.startDate ?? prev.startDate,
@@ -902,7 +898,6 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
         const children: TemplateChild[] = kids.map((c) => ({
           title: c.title,
           description: c.description,
-          prerequisites: c.prerequisites,
           estimatedHours: c.actualHours ?? c.estimatedHours,
           checklist: c.checklist.map((i) => ({ text: i.text })),
           defaultAssigneeId: c.assigneeId,
@@ -911,7 +906,6 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
           cycleType: top.cycleType as Exclude<CycleType, 'SINGLE'>,
           title: opts?.title?.trim() || top.title,
           description: top.description,
-          prerequisites: top.prerequisites,
           estimatedHours: children.length > 0
             ? children.reduce((s, c) => s + c.estimatedHours, 0)
             : (top.actualHours ?? top.estimatedHours),

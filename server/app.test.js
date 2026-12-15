@@ -590,3 +590,30 @@ describe('마이그레이션 v2 — workLog 잔존 필드 정리', () => {
     expect(doc.title).toBe('옛 문서') // 나머지 필드는 보존
   })
 })
+
+describe('마이그레이션 v3 — 필요사항을 상세내용으로 병합', () => {
+  it('tasks·templates의 prerequisites가 description 앞에 합쳐지고 필드는 사라진다', () => {
+    const { db } = ctx
+    db.prepare("UPDATE meta SET value = '2' WHERE key = 'dbSchemaVersion'").run()
+    const ins = db.prepare('INSERT INTO entities (collection, id, data, updated_at) VALUES (?, ?, ?, ?)')
+    ins.run('tasks', 'p1t', JSON.stringify({ id: 'p1t', title: 't', prerequisites: 'DW 권한', description: '본문' }), 'x')
+    ins.run('tasks', 'p2t', JSON.stringify({ id: 'p2t', title: 't2', prerequisites: '권한만' }), 'x')
+    ins.run('tasks', 'p3t', JSON.stringify({ id: 'p3t', title: 't3', description: '그대로' }), 'x')
+    ins.run('templates', 'tp1', JSON.stringify({
+      id: 'tp1', title: 'tpl', prerequisites: '템플릿 필요',
+      children: [{ title: 'c', prerequisites: '하위 필요', estimatedHours: 1, checklist: [] }],
+    }), 'x')
+    runMigrations(db)
+    expect(dbSchemaVersion(db)).toBeGreaterThanOrEqual(3)
+    const read = (c, id) => JSON.parse(db.prepare('SELECT data FROM entities WHERE collection=? AND id=?').get(c, id).data)
+    const t1 = read('tasks', 'p1t')
+    expect(t1.description).toBe('## 필요 사항\n\nDW 권한\n\n본문')
+    expect(t1.prerequisites).toBeUndefined()
+    expect(read('tasks', 'p2t').description).toBe('## 필요 사항\n\n권한만')
+    expect(read('tasks', 'p3t').description).toBe('그대로')
+    const tp = read('templates', 'tp1')
+    expect(tp.description).toContain('템플릿 필요')
+    expect(tp.children[0].description).toContain('하위 필요')
+    expect(tp.children[0].prerequisites).toBeUndefined()
+  })
+})

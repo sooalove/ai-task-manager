@@ -45,8 +45,9 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
   )
 
   const [title, setTitle] = useState(editing?.title ?? prefill?.title ?? '')
-  const [description, setDescription] = useState(editing?.description ?? prefill?.description ?? '')
-  const [prerequisites, setPrerequisites] = useState(editing?.prerequisites ?? prefill?.prerequisites ?? '')
+  const [description, setDescription] = useState(
+    editing?.description ?? prefill?.description ?? (isComposeMode ? (settings.taskDescriptionTemplate ?? '') : ''),
+  )
   const [cycleType, setCycleType] = useState<CycleType>(
     editing?.cycleType ?? prefill?.cycleType ?? parentTask?.cycleType ?? 'SINGLE',
   )
@@ -198,7 +199,6 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
     if (!tpl) return
     setTitle(tpl.title)
     setDescription(tpl.description ?? '')
-    setPrerequisites(tpl.prerequisites ?? '')
     setCycleType(tpl.cycleType)
     setEstimatedHours(tpl.estimatedHours)
     setChecklist(tpl.checklist.map((c) => ({ id: makeId(), text: c.text, done: false })))
@@ -259,7 +259,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       if (!window.confirm('기간 내 영업일이 0일입니다. 부하는 시작일 하루에 집중 배분됩니다. 저장할까요?')) return
     }
     const input: Partial<TaskInput> = {
-      title, description: description || undefined, prerequisites: prerequisites || undefined,
+      title, description: description || undefined,
       cycleType, assigneeId: assigneeId || undefined,
       startDate, endDate, estimatedHours, progress, checklist,
       customFields: Object.fromEntries(Object.entries(customValues).filter(([, v]) => v)),
@@ -334,7 +334,6 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
       prefill: {
         title: `${editing.title} (사본)`,
         description: editing.description,
-        prerequisites: editing.prerequisites,
         cycleType: editing.cycleType,
         assigneeId: editing.assigneeId,
         startDate: editing.startDate,
@@ -613,19 +612,10 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
             </div>
           </>
         )}
-        <MarkdownField
-          name="필요 사항"
-          hint="(착수·완료 전 필요한 권한·데이터·선행 작업)"
-          value={prerequisites}
-          onChange={setPrerequisites}
-          initialPreview={Boolean(editing?.prerequisites?.trim())}
-          rows={8}
-          placeholder={'예: - [ ] DW 접근 권한 신청'}
-        />
-        {/* 완료 조건은 단건 입력일 때만 — 하위 일괄/상위 롤업은 하위가 가진다 */}
+        {/* 체크리스트는 단건 입력일 때만 — 하위 일괄/상위 롤업은 하위가 가진다 */}
         {!hasChildRows && !(isParent && view) && (
             <div className="flex flex-col gap-2 rounded-ctl border border-line bg-sunken/60 p-3">
-              <span className="field-label">완료 조건 체크리스트</span>
+              <span className="field-label">체크리스트</span>
               {checklist.map((c) => (
                 <div key={c.id} className="flex items-center gap-2">
                   <input
@@ -731,7 +721,7 @@ function TaskModalInner({ state, onClose, onSwitch, onSaved }: {
                       <p className="text-[11px] text-ink-faint">일자 미지정 — 저장 시 기본 기간({startDate} ~ {endDate})을 사용합니다. 위 '기본 기간'에서 바꿀 수 있습니다.</p>
                     )}
                     <div className="flex flex-col gap-1.5 rounded-ctl border border-line bg-sunken/60 p-2">
-                      <span className="field-label">완료 조건 체크리스트</span>
+                      <span className="field-label">체크리스트</span>
                       {(row.checklist ?? []).map((c) => (
                         <div key={c.id} className="flex items-center gap-2 text-[11px]">
                           <span aria-hidden className="text-ink-faint">☐</span>

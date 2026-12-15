@@ -27,10 +27,19 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
 }) {
   const store = useAppStore()
   const t = view.task
+  // 하위 TASK면 상위를 찾는다 — 상위 상세내용은 하위들이 공유하는 공통 문서다
+  const parentTask = t.parentTaskId
+    ? store.data.tasks.find((x) => x.id === t.parentTaskId)
+    : undefined
   // 인라인 저장 결과 — 무음 실패를 없앤다 (성공 ✓ / 거부 사유)
   const [saveNote, setSaveNote] = useState<{ ok: boolean; msg?: string } | null>(null)
   const saveField = (patch: Parameters<typeof store.updateTask>[1]) => {
     const r = store.updateTask(t.id, patch)
+    setSaveNote(r.ok ? { ok: true } : { ok: false, msg: r.error })
+  }
+  const saveParentField = (v: string) => {
+    if (!parentTask) return
+    const r = store.updateTask(parentTask.id, { description: v || undefined })
     setSaveNote(r.ok ? { ok: true } : { ok: false, msg: r.error })
   }
   const outlook = effortOutlook(view, todayISO, settings)
@@ -69,23 +78,27 @@ export function TaskDetailPanel({ view, todayISO, settings, onEdit, onComplete, 
       </header>
 
       <div className="flex min-w-0 flex-col gap-4 px-4 py-3.5">
-        {/* ② 필요 사항 — 착수 전 확인. 팝업 없이 바로 수정 (입력 즉시 저장) */}
-        <MarkdownField
-          key={`pre-${t.id}`}
-          name="필요 사항"
-          value={t.prerequisites ?? ''}
-          onChange={(v) => saveField({ prerequisites: v || undefined })}
-          initialPreview={Boolean(t.prerequisites?.trim())}
-          escapeAction="preview"
-          placeholder="착수·완료 전 필요한 권한·데이터·선행 작업"
-        />
+        {/* ② 공통 상세 — 하위 TASK에서도 상위의 상세내용을 함께 보고 고친다 (파트 공통 문서) */}
+        {parentTask && (
+          <MarkdownField
+            key={`shared-${parentTask.id}`}
+            name="공통 상세"
+            hint={`(상위: ${parentTask.title})`}
+            value={parentTask.description ?? ''}
+            onChange={(v) => saveParentField(v)}
+            initialPreview={Boolean(parentTask.description?.trim())}
+            escapeAction="preview"
+            rows={6}
+            placeholder="상위 TASK의 공통 설명 — 하위 어디서든 함께 수정됩니다"
+          />
+        )}
 
         {/* ③ 완료 조건 체크리스트 — 실행의 본체. 없으면 수동 진행률 */}
         {!view.isParent && (
           t.checklist.length > 0 ? (
             <div className="flex flex-col gap-1.5">
               <p className="m-0 text-xs font-semibold text-ink-soft">
-                완료 조건 {t.checklist.filter((c) => c.done).length}/{t.checklist.length}
+                체크리스트 {t.checklist.filter((c) => c.done).length}/{t.checklist.length}
               </p>
               {t.checklist.map((c) => (
                 <label key={c.id} className="flex cursor-pointer items-center gap-2 text-sm">

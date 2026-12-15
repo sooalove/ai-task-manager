@@ -614,15 +614,26 @@ describe('일 뷰 실행 패널', () => {
     expect(screen.getByText('미배정 TASK')).toBeInTheDocument() // 주 뷰 사이드 카드
   })
 
-  it('필요 사항·상세 내용을 패널에서 팝업 없이 바로 수정한다', () => {
+  it('상세 내용을 패널에서 팝업 없이 바로 수정한다', () => {
     render(<MyDashboard />)
     toDayView()
     fireEvent.click(screen.getByRole('button', { name: '상세 내용 작성' }))
     fireEvent.change(screen.getByLabelText('상세 내용'), { target: { value: '# 배포 절차' } })
     expect(target().description).toBe('# 배포 절차')
-    fireEvent.click(screen.getByRole('button', { name: '필요 사항 작성' }))
-    fireEvent.change(screen.getByLabelText('필요 사항'), { target: { value: '- [ ] 운영 DB 권한' } })
-    expect(target().prerequisites).toBe('- [ ] 운영 DB 권한')
+  })
+
+  it('하위 TASK 패널에서 상위의 공통 상세를 보고 고칠 수 있다', () => {
+    const d = useAppStore.getState().data
+    const parent = d.tasks.find((t) => t.title === 'CRM 시스템 배포')!
+    useAppStore.getState().updateTask(parent.id, { description: '공통 배경 설명' })
+    render(<MyDashboard />)
+    toDayView() // 자동 선택 = 운영 배포 및 점검 (CRM 배포의 하위)
+    expect(screen.getByText('공통 배경 설명')).toBeInTheDocument() // 상위 상세가 보인다
+    // 공통 상세를 작성 모드로 열어 수정하면 상위 TASK가 바뀐다
+    fireEvent.click(screen.getByRole('button', { name: '공통 상세 작성' }))
+    fireEvent.change(screen.getByLabelText('공통 상세'), { target: { value: '고친 공통 설명' } })
+    expect(useAppStore.getState().data.tasks.find((t) => t.id === parent.id)!.description)
+      .toBe('고친 공통 설명')
   })
 })
 

@@ -7,7 +7,7 @@ const CAL: WorkCalendar = { workingWeekdays: [1, 2, 3, 4, 5], holidays: [] }
 
 const TPL: TaskTemplate = {
   id: 'tpl1', partId: 'p', cycleType: 'WEEKLY', title: 'BI/DW 데이터 추출',
-  prerequisites: 'DW 접근 권한', estimatedHours: 4,
+  estimatedHours: 4,
   checklist: [{ text: '추출 쿼리 실행' }, { text: '결과 검증' }],
   children: [], defaultAssigneeId: 'm1', version: 1, history: [], updatedAt: '',
 }
@@ -84,14 +84,13 @@ describe('refineTemplate', () => {
     ...partial,
   })
 
-  it('단일: 실제 공수 1h→3h 반영, 체크리스트·필요사항 갱신 (스펙 §4.5)', () => {
+  it('단일: 실제 공수 1h→3h 반영, 체크리스트 갱신 (스펙 §4.5)', () => {
     const done = mkDone({
-      estimatedHours: 1, actualHours: 3, prerequisites: 'DW 권한 + 신규 테이블 권한',
+      estimatedHours: 1, actualHours: 3,
       checklist: [{ id: 'a', text: '추출 쿼리 실행', done: true }, { id: 'b', text: '신규: 결과 공유', done: true }],
     })
     const refined = refineTemplate(TPL, done, [], 'now2')
     expect(refined.estimatedHours).toBe(3)
-    expect(refined.prerequisites).toBe('DW 권한 + 신규 테이블 권한')
     expect(refined.checklist).toEqual([{ text: '추출 쿼리 실행' }, { text: '신규: 결과 공유' }])
     expect(refined.updatedAt).toBe('now2')
   })

@@ -18,7 +18,6 @@ function TemplateEditor({ tpl, onClose }: { tpl: TaskTemplate | null; onClose: (
   const [cycleType, setCycleType] = useState<RepeatCycle>(tpl?.cycleType ?? 'WEEKLY')
   const [defaultAssigneeId, setDefaultAssigneeId] = useState(tpl?.defaultAssigneeId ?? '')
   const [estimatedHours, setEstimatedHours] = useState(tpl?.estimatedHours ?? 1)
-  const [prerequisites, setPrerequisites] = useState(tpl?.prerequisites ?? '')
   const [checklistText, setChecklistText] = useState(toLines(tpl?.checklist ?? []))
   const [children, setChildren] = useState<TemplateChild[]>(tpl?.children ?? [])
   const [error, setError] = useState<string | null>(null)
@@ -34,7 +33,6 @@ function TemplateEditor({ tpl, onClose }: { tpl: TaskTemplate | null; onClose: (
     store.saveTemplate({
       id: tpl?.id,
       cycleType, title,
-      prerequisites: prerequisites || undefined,
       estimatedHours,
       checklist: fromLines(checklistText),
       children,
@@ -76,14 +74,9 @@ function TemplateEditor({ tpl, onClose }: { tpl: TaskTemplate | null; onClose: (
               onChange={(e) => setEstimatedHours(Number(e.target.value))} />
           </label>
         )}
-        <label className="flex flex-col gap-1.5">
-          <span className="field-label">필요 사항</span>
-          <textarea className="field" rows={2} value={prerequisites}
-            onChange={(e) => setPrerequisites(e.target.value)} />
-        </label>
         {children.length === 0 && (
           <label className="flex flex-col gap-1.5">
-            <span className="field-label">완료 조건 체크리스트 (한 줄에 하나)</span>
+            <span className="field-label">체크리스트 (한 줄에 하나)</span>
             <textarea className="field" rows={3} value={checklistText}
               onChange={(e) => setChecklistText(e.target.value)} />
           </label>

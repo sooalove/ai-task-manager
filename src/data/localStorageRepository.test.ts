@@ -106,3 +106,21 @@ describe('plannedStarts·workLog 정규화 (2차 진단 P3-⑬)', () => {
     expect((loaded.tasks[0] as unknown as Record<string, unknown>).workLog).toBeUndefined()
   })
 })
+
+describe('필요사항 병합 (상세내용으로)', () => {
+  it('옛 문서의 prerequisites가 description 앞에 합쳐진다', () => {
+    const storage = mkStorage()
+    storage.setItem('ai-task-manager', JSON.stringify({
+      ...emptyData(),
+      tasks: [{
+        id: 't1', partId: 'p1', cycleType: 'SINGLE', title: 't',
+        startDate: '2026-12-07', endDate: '2026-12-08', status: 'TODO',
+        estimatedHours: 1, progress: 0, checklist: [], createdAt: '', updatedAt: '',
+        prerequisites: 'DW 권한', description: '본문',
+      }],
+    }))
+    const loaded = new LocalStorageRepository(storage).load()!
+    expect(loaded.tasks[0].description).toBe('## 필요 사항\n\nDW 권한\n\n본문')
+    expect((loaded.tasks[0] as unknown as Record<string, unknown>).prerequisites).toBeUndefined()
+  })
+})

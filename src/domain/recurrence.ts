@@ -74,7 +74,7 @@ export function instantiateTemplate(
   const parent: Task = {
     id: idGen(), partId: tpl.partId, templateId: tpl.id,
     cycleType: tpl.cycleType, title: tpl.title,
-    description: tpl.description, prerequisites: tpl.prerequisites,
+    description: tpl.description,
     assigneeId: tpl.defaultAssigneeId,
     startDate: period.start, endDate: period.end,
     status: 'TODO',
@@ -88,7 +88,7 @@ export function instantiateTemplate(
   const children: Task[] = tpl.children.map((c) => ({
     id: idGen(), partId: tpl.partId, parentTaskId: parent.id, templateId: tpl.id,
     cycleType: tpl.cycleType, title: c.title,
-    description: c.description, prerequisites: c.prerequisites,
+    description: c.description,
     assigneeId: c.defaultAssigneeId ?? tpl.defaultAssigneeId,
     startDate: period.start, endDate: period.end,
     status: 'TODO', estimatedHours: c.estimatedHours, progress: 0,
@@ -110,7 +110,6 @@ export function refineTemplate(
     return {
       ...c,
       estimatedHours: match.actualHours ?? c.estimatedHours,
-      prerequisites: match.prerequisites ?? c.prerequisites,
       checklist: match.checklist.map((i) => ({ text: i.text })),
     }
   })
@@ -121,7 +120,6 @@ export function refineTemplate(
     estimatedHours: hasKids
       ? refinedChildren.reduce((s, c) => s + c.estimatedHours, 0)
       : (parent.actualHours ?? tpl.estimatedHours),
-    prerequisites: parent.prerequisites ?? tpl.prerequisites,
     checklist: hasKids ? tpl.checklist : parent.checklist.map((i) => ({ text: i.text })),
     updatedAt: nowISO,
   }
