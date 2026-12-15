@@ -45,7 +45,7 @@ export default function App() {
             <BrandMark size={34} />
             <div className="flex items-center gap-2">
               <h1 className="font-brand text-[22px] font-black leading-none tracking-[-0.03em]">합(HAP)</h1>
-              <span className="hidden text-sm leading-none text-ink-soft lg:inline">사람 사이의 합. 일정의 합계. 힘을 합치다.</span>
+              <span className="hidden text-sm leading-none text-ink-soft lg:inline">사람 사이의 합(Harmony) · 일정의 합계(Automation) · 힘을 합치다(Partnership)</span>
             </div>
           </div>
           <nav className="flex gap-1">
