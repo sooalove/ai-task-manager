@@ -29,7 +29,23 @@ export function MarkdownField({
   escapeAction?: 'none' | 'preview'
 }) {
   const [view, setView] = useState<'write' | 'preview'>(initialPreview ? 'preview' : 'write')
+  // 마우스로 조절한 입력창 높이 — null이면 rows 기본값. 미리보기를 오가도 유지된다
+  const [height, setHeight] = useState<number | null>(null)
   const ref = useRef<HTMLTextAreaElement>(null)
+
+  const MIN_HEIGHT = 96
+  const startResize = (e: { clientY: number; preventDefault(): void }) => {
+    e.preventDefault() // 드래그 중 텍스트 선택 방지
+    const startY = e.clientY
+    const startH = height ?? ref.current?.offsetHeight ?? 0
+    const onMove = (ev: PointerEvent) => setHeight(Math.max(MIN_HEIGHT, startH + ev.clientY - startY))
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
   // 편집 적용 후 복원할 선택 영역 — controlled textarea는 리렌더 시 캐럿이 끝으로 튄다
   const pending = useRef<Edit | null>(null)
 
@@ -137,7 +153,8 @@ export function MarkdownField({
           <textarea
             ref={ref}
             aria-label={name}
-            className="w-full resize-y bg-surface px-3 py-2 text-sm outline-none font-[inherit]"
+            className="w-full resize-none bg-surface px-3 py-2 text-sm outline-none font-[inherit]"
+            style={height !== null ? { height: `${height}px` } : undefined}
             rows={rows}
             placeholder={placeholder}
             value={value}
@@ -149,6 +166,17 @@ export function MarkdownField({
               if (edit) { e.preventDefault(); apply(edit) } // 선택 위 URL = 링크
             }}
           />
+          {/* 높이 조절 핸들 — 하단 바를 끌어 입력창을 원하는 크기로 */}
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label={`${name} 입력창 높이 조절`}
+            title="끌어서 높이 조절"
+            className="group flex h-3.5 shrink-0 cursor-row-resize items-center justify-center border-t border-line bg-sunken/60 touch-none"
+            onPointerDown={startResize}
+          >
+            <span className="h-1 w-10 rounded-full bg-line-strong transition-colors group-hover:bg-ink-faint" />
+          </div>
         </div>
       ) : (
         <div

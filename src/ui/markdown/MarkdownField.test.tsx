@@ -174,3 +174,37 @@ describe('미리보기 체크박스 토글 (GitHub 태스크 리스트)', () => 
     expect(screen.getByRole('checkbox', { name: '하나' })).toHaveAttribute('aria-checked', 'true')
   })
 })
+
+describe('MarkdownField 높이 조절 핸들', () => {
+  afterEach(() => cleanup())
+
+  it('하단 핸들을 드래그하면 입력창 높이가 따라온다', () => {
+    render(<MarkdownField name="상세 내용" value="" onChange={() => {}} />)
+    const handle = screen.getByRole('separator', { name: '상세 내용 입력창 높이 조절' })
+    const ta = screen.getByLabelText('상세 내용') as HTMLTextAreaElement
+    fireEvent.pointerDown(handle, { clientY: 100 })
+    fireEvent.pointerMove(window, { clientY: 400 })
+    fireEvent.pointerUp(window)
+    expect(ta.style.height).toBe('300px') // jsdom의 시작 높이 0 + 300 이동
+  })
+
+  it('너무 작게는 줄어들지 않는다 (최소 높이 보장)', () => {
+    render(<MarkdownField name="상세 내용" value="" onChange={() => {}} />)
+    const handle = screen.getByRole('separator', { name: '상세 내용 입력창 높이 조절' })
+    const ta = screen.getByLabelText('상세 내용') as HTMLTextAreaElement
+    fireEvent.pointerDown(handle, { clientY: 100 })
+    fireEvent.pointerMove(window, { clientY: 60 }) // 위로 끌어 줄이기 시도
+    fireEvent.pointerUp(window)
+    expect(ta.style.height).toBe('96px')
+  })
+
+  it('미리보기로 갔다 와도 조절한 높이가 유지된다', () => {
+    render(<MarkdownField name="상세 내용" value="본문" onChange={() => {}} />)
+    fireEvent.pointerDown(screen.getByRole('separator', { name: '상세 내용 입력창 높이 조절' }), { clientY: 0 })
+    fireEvent.pointerMove(window, { clientY: 250 })
+    fireEvent.pointerUp(window)
+    fireEvent.click(screen.getByRole('button', { name: '상세 내용 미리보기' }))
+    fireEvent.click(screen.getByRole('button', { name: '상세 내용 작성' }))
+    expect((screen.getByLabelText('상세 내용') as HTMLTextAreaElement).style.height).toBe('250px')
+  })
+})
