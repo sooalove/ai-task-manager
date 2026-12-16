@@ -6,7 +6,7 @@
 
 상세 설계: `docs/superpowers/specs/2026-12-04-ai-task-manager-design.md`
 
-## 적용
+## 로컬적용
 ```bash
 # 1. GitHub의 최신 수정 내역 내려받기
 git pull origin main
@@ -14,6 +14,33 @@ git pull origin main
 # 2. 새 코드로 이미지 재빌드 및 컨테이너 교체 실행
 docker compose up -d --build
 ```
+
+## 서버에 적용
+'''bash
+# 1. 공용 서버(일반 리눅스 x86_64/amd64 기준)용 이미지 빌드
+docker build --platform linux/amd64 -t ai-task-manager:latest .
+
+# 2. 완성된 이미지를 tar 파일 하나로 추출
+docker save -o ai-task-manager.tar ai-task-manager:latest
+# 1. 공용 서버(일반 리눅스 x86_64/amd64 기준)용 이미지 빌드
+docker build --platform linux/amd64 -t ai-task-manager:latest .
+
+# 2. 완성된 이미지를 tar 파일 하나로 추출
+docker save -o ai-task-manager.tar ai-task-manager:latest
+
+# 폐쇄망 서버로 파일 2개 전송
+scp ai-task-manager.tar compose.yaml 사용자명@공용서버IP:~/ai-task-manager/
+
+# compose.yaml 파일수정
+build: . 줄을 지우거나 주석(#) 처리하고, image: ai-task-manager:latest를 추가합니다
+
+# 1. tar 파일에서 도커 이미지 등록
+docker load -i ai-task-manager.tar
+
+# 3. 컨테이너 실행 (--build 옵션 붙이지 않음)
+docker compose up -d
+'''
+
 ## 빠른 시작 (Docker 권장)
 
 ```bash
