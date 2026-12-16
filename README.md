@@ -22,11 +22,6 @@ docker build --platform linux/amd64 -t ai-task-manager:latest .
 
 # 2. 완성된 이미지를 tar 파일 하나로 추출
 docker save -o ai-task-manager.tar ai-task-manager:latest
-# 1. 공용 서버(일반 리눅스 x86_64/amd64 기준)용 이미지 빌드
-docker build --platform linux/amd64 -t ai-task-manager:latest .
-
-# 2. 완성된 이미지를 tar 파일 하나로 추출
-docker save -o ai-task-manager.tar ai-task-manager:latest
 
 # 폐쇄망 서버로 파일 2개 전송
 scp ai-task-manager.tar compose.yaml 사용자명@공용서버IP:~/ai-task-manager/
