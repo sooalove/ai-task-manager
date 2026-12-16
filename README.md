@@ -16,7 +16,7 @@ docker compose up -d --build
 ```
 
 ## 서버에 적용
-'''bash
+```bash
 # 1. 공용 서버(일반 리눅스 x86_64/amd64 기준)용 이미지 빌드
 docker build --platform linux/amd64 -t ai-task-manager:latest .
 
@@ -39,7 +39,7 @@ docker load -i ai-task-manager.tar
 
 # 3. 컨테이너 실행 (--build 옵션 붙이지 않음)
 docker compose up -d
-'''
+```
 
 ## 빠른 시작 (Docker 권장)
 
