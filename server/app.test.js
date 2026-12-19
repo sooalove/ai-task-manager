@@ -734,3 +734,69 @@ describe('실시간 알림 (SSE)', () => {
     expect(res.status).toBe(401)
   })
 })
+
+describe('수동 백업 API — 설정의 [지금 서버 백업]', () => {
+  it('파트장이 백업하면 manual- 파일이 생기고 목록에 종류와 함께 보인다', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const dir = mkdtempSync(join(tmpdir(), 'hap-backup-'))
+    const { server } = createApp({ dbFile: ':memory:', backupDir: dir })
+    await new Promise((r) => server.listen(0, r))
+    const base = `http://127.0.0.1:${server.address().port}`
+    try {
+      const s = await api(base, '/api/setup', {
+        method: 'POST', body: { partName: '데이터파트', leaderName: '김파트장', employeeNo: '100001' },
+      })
+      const auth = { authorization: `Bearer ${(await s.json()).token}` }
+      const r = await api(base, '/api/backup', { method: 'POST', headers: auth })
+      expect(r.status).toBe(200)
+      const { file } = await r.json()
+      expect(file).toMatch(/^manual-.*\.db$/)
+      const list = await (await api(base, '/api/backups', { headers: auth })).json()
+      expect(list.backups[0]).toMatchObject({ name: file, kind: '수동' })
+      expect(list.backups[0].size).toBeGreaterThan(0)
+    } finally {
+      await new Promise((r) => server.close(r))
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('파트원은 백업을 만들 수 없다 (403)', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const dir = mkdtempSync(join(tmpdir(), 'hap-backup-'))
+    const { server } = createApp({ dbFile: ':memory:', backupDir: dir })
+    await new Promise((r) => server.listen(0, r))
+    const base = `http://127.0.0.1:${server.address().port}`
+    try {
+      const s = await (await api(base, '/api/setup', {
+        method: 'POST', body: { partName: '데이터파트', leaderName: '김파트장', employeeNo: '100001' },
+      })).json()
+      const leaderAuth = { authorization: `Bearer ${s.token}` }
+      const added = await (await api(base, '/api/members', {
+        method: 'POST', headers: leaderAuth, body: { name: '박대리', employeeNo: '100002', role: 'MEMBER' },
+      })).json()
+      const login = await (await api(base, '/api/auth/login', {
+        method: 'POST', body: { memberId: added.memberId, password: added.initialPassword },
+      })).json()
+      const r = await api(base, '/api/backup', {
+        method: 'POST', headers: { authorization: `Bearer ${login.token}` },
+      })
+      expect(r.status).toBe(403)
+    } finally {
+      await new Promise((r) => server.close(r))
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('백업 폴더가 설정되지 않은 서버는 400', async () => {
+    const { base } = ctx
+    const { body } = await setup(base)
+    const r = await api(base, '/api/backup', {
+      method: 'POST', headers: { authorization: `Bearer ${body.token}` },
+    })
+    expect(r.status).toBe(400)
+  })
+})

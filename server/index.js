@@ -19,7 +19,7 @@ mkdirSync(dirname(dbFile), { recursive: true })
 if (dbFile !== ':memory:' && existsSync(dbFile)) {
   const raw = new DatabaseSync(dbFile)
   try {
-    console.log(`  BACKUP : ${backupDb(raw, backupDir, backupKeep)} (기동 전 스냅샷)`)
+    console.log(`  BACKUP : ${backupDb(raw, backupDir, backupKeep, 'startup')} (기동 전 스냅샷)`)
   } catch (e) {
     console.error('  BACKUP 실패:', e?.message ?? e)
   } finally {
@@ -27,13 +27,13 @@ if (dbFile !== ':memory:' && existsSync(dbFile)) {
   }
 }
 
-const { server, db } = createApp({ dbFile, staticDir })
+const { server, db } = createApp({ dbFile, staticDir, backupDir, backupKeep })
 
 // 이후 24시간마다 운영 중 백업 (WAL 포함 전체 스냅샷, 기본 14세대 보관)
 if (dbFile !== ':memory:') {
   setInterval(() => {
     try {
-      console.log(`  BACKUP : ${backupDb(db, backupDir, backupKeep)}`)
+      console.log(`  BACKUP : ${backupDb(db, backupDir, backupKeep, 'daily')}`)
     } catch (e) {
       console.error('  BACKUP 실패:', e?.message ?? e)
     }

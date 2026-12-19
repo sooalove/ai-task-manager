@@ -9,4 +9,4 @@ const dir = process.env.BACKUP_DIR ? resolve(process.env.BACKUP_DIR) : join(dirn
 const keep = Number(process.env.BACKUP_KEEP ?? 14)
 
 const db = openDb(dbFile)
-console.log('백업 완료:', backupDb(db, dir, keep))
+console.log('백업 완료:', backupDb(db, dir, keep, 'manual'))

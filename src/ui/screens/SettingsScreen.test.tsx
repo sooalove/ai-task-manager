@@ -263,3 +263,26 @@ describe('엑셀 대량 등록', () => {
     expect(screen.getByLabelText('엑셀 파일 선택')).toBeInTheDocument()
   })
 })
+
+describe('서버 백업 버튼', () => {
+  beforeEach(() => {
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); cleanup() })
+
+  it('지금 서버 백업을 누르면 저장된 파일명을 알려주고 목록을 갱신한다', async () => {
+    const backendMod = await import('../../data/backend')
+    vi.spyOn(backendMod, 'isServerMode').mockReturnValue(true)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => ({
+      ok: true, status: 200,
+      json: async () => (String(url).endsWith('/api/backup')
+        ? { file: 'manual-2026-12-19T10-00-00.db' }
+        : { backups: [{ name: 'manual-2026-12-19T10-00-00.db', kind: '수동', size: 40960, mtime: 1 }] }),
+    })))
+    loginAs('김파트장')
+    render(<SettingsScreen />)
+    fireEvent.click(screen.getByRole('button', { name: /지금 서버 백업/ }))
+    expect(await screen.findByText(/백업 저장됨: manual-2026-12-19T10-00-00\.db/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('수동')).toBeInTheDocument())
+  })
+})

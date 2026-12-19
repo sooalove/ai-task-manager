@@ -129,14 +129,15 @@ export function openDb(file) {
  * 전체 스냅샷 백업 — VACUUM INTO는 WAL에만 있는 커밋까지 포함한 일관된 사본을 만든다.
  * keep 세대만 남기고 오래된 백업을 정리한다. 반환: 백업 파일 경로.
  */
-export function backupDb(db, dir, keep = 14) {
+export function backupDb(db, dir, keep = 14, label = 'app') {
   mkdirSync(dir, { recursive: true })
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  let file = join(dir, `app-${stamp}.db`)
+  let file = join(dir, `${label}-${stamp}.db`)
   let n = 1
-  while (existsSync(file)) file = join(dir, `app-${stamp}-${++n}.db`)
+  while (existsSync(file)) file = join(dir, `${label}-${stamp}-${++n}.db`)
   db.exec(`VACUUM INTO '${file.replaceAll("'", "''")}'`)
-  const old = readdirSync(dir).filter((f) => /^app-.*\.db$/.test(f)).sort()
+  // 같은 라벨끼리만 세대 정리 — 수동 백업이 자동 백업에 밀려 지워지지 않게
+  const old = readdirSync(dir).filter((f) => f.startsWith(`${label}-`) && f.endsWith('.db')).sort()
   for (const f of old.slice(0, Math.max(0, old.length - keep))) rmSync(join(dir, f))
   return file
 }

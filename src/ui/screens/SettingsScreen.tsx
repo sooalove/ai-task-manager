@@ -6,7 +6,7 @@ import { CYCLE_LABEL } from '../format'
 import { applyDrafts, buildExportRows, bulkHeaders, mergeChecklistTexts, parseBulkRows, usableFields, type BulkParseResult } from '../../domain/bulkImport'
 import { newId } from '../../domain/uid'
 import { MarkdownField } from '../markdown/MarkdownField'
-import { isServerMode, serverAddMember, serverSetEmployeeNo, serverSetPassword } from '../../data/backend'
+import { isServerMode, serverAddMember, serverBackupNow, serverListBackups, serverSetEmployeeNo, serverSetPassword, type ServerBackup } from '../../data/backend'
 
 type Note = { text: string; tone: 'ok' | 'error' } | null
 
@@ -76,6 +76,7 @@ export function SettingsScreen() {
   const [partNote, setPartNote] = useState<Note>(null)
   const [pwNote, setPwNote] = useState<Note>(null)
   const [backupNote, setBackupNote] = useState<Note>(null)
+  const [backups, setBackups] = useState<ServerBackup[] | null>(null)
 
   const me = store.data.members.find((m) => m.id === store.data.loggedInMemberId)
   // 서버 모드: 비밀번호는 서버가 보관한다. 구성원에는 설정 여부(hasPassword)만 내려온다.
@@ -362,6 +363,10 @@ export function SettingsScreen() {
           <p className="text-xs text-ink-faint">가져오기·초기화는 파트장만 할 수 있습니다.</p>
         )}
         {canManage && <>
+        <p className="text-xs leading-5 text-ink-faint">
+          가져오기는 <b>업무 데이터만 병합</b>합니다 — 구성원·비밀번호·파트는 그대로 두고,
+          담당자는 이름으로 연결하며(못 찾으면 미배정), 같은 id는 갱신됩니다.
+        </p>
         <textarea className="field text-xs" rows={3}
           placeholder="백업 JSON을 붙여넣고 [가져오기]"
           value={importText} onChange={(e) => setImportText(e.target.value)} />
@@ -380,6 +385,44 @@ export function SettingsScreen() {
               }
             }}>데모 데이터로 초기화</button>
         </div>
+        {serverMode && <>
+        <hr className="border-line" />
+        <span className="field-label">서버 백업 (data/backups)</span>
+        <p className="text-xs leading-5 text-ink-faint">
+          서버 DB 전체 스냅샷. 파일명 라벨로 구분합니다 — <b>manual-</b> 수동 ·
+          <b> startup-</b> 기동 전 자동 · <b>daily-</b> 24시간 자동 · app- 이전 형식.
+        </p>
+        <div className="flex gap-2">
+          <button className="btn btn-ghost"
+            onClick={() => {
+              void serverBackupNow()
+                .then((r) => {
+                  setBackupNote({ text: `백업 저장됨: ${r.file}`, tone: 'ok' })
+                  return serverListBackups().then((l) => setBackups(l.backups))
+                })
+                .catch((e: unknown) => setBackupNote({ text: e instanceof Error ? e.message : String(e), tone: 'error' }))
+            }}>💾 지금 서버 백업</button>
+          <button className="btn btn-ghost"
+            onClick={() => {
+              void serverListBackups()
+                .then((l) => setBackups(l.backups))
+                .catch((e: unknown) => setBackupNote({ text: e instanceof Error ? e.message : String(e), tone: 'error' }))
+            }}>백업 목록 보기</button>
+        </div>
+        {backups && (
+          <div className="flex flex-col gap-1 text-xs">
+            {backups.length === 0 && <p className="text-ink-faint">백업 파일이 아직 없습니다.</p>}
+            {backups.slice(0, 12).map((b) => (
+              <div key={b.name} className="flex items-center gap-2">
+                <span className={`chip px-1.5 text-[10px] ${b.kind === '수동' ? 'chip-on' : ''}`}>{b.kind}</span>
+                <span className="min-w-0 flex-1 truncate font-mono">{b.name}</span>
+                <span className="shrink-0 text-ink-faint">{Math.max(1, Math.round(b.size / 1024))}KB</span>
+              </div>
+            ))}
+            {backups.length > 12 && <p className="text-ink-faint">… 외 {backups.length - 12}개 (서버 data/backups 폴더)</p>}
+          </div>
+        )}
+        </>}
         </>}
         <Notice note={backupNote} />
       </Section>

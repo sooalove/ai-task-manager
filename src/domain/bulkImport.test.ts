@@ -56,11 +56,28 @@ describe('parseBulkRows — 기본 변환', () => {
     expect(errors[0].message).toContain('마감일')
   })
 
-  it('담당자는 이름 또는 사번으로 찾고, 모르는 이름이면 오류', () => {
+  it('담당자는 이름 또는 사번으로 찾고, 공백 차이는 무시한다', () => {
     const ok = parseBulkRows([row({ 담당자: '100003' })], CTX)
     expect(ok.drafts[0].assigneeId).toBe('m2')
-    const bad = parseBulkRows([row({ 담당자: '김없음' })], CTX)
-    expect(bad.errors[0].message).toContain('담당자')
+    const spaced = parseBulkRows([row({ 담당자: '박 대리' })], CTX)
+    expect(spaced.drafts[0].assigneeId).toBe('m1')
+  })
+
+  it('모르는 담당자 이름은 행을 버리지 않고 미배정 + 경고로 받아들인다 (서버 이관 대비)', () => {
+    const { drafts, errors, warnings } = parseBulkRows([row({ 담당자: '김없음' })], CTX)
+    expect(errors).toHaveLength(0)
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0].assigneeId).toBeUndefined()
+    expect(warnings[0].message).toContain('김없음')
+  })
+
+  it('하위 행의 담당자를 못 찾으면 그 행만 오류 (하위는 담당자 필수)', () => {
+    const { errors } = parseBulkRows([
+      row({ 제목: '월 결산', 담당자: '' }),
+      row({ 제목: '정산서', 담당자: '김없음', 상위TASK제목: '월 결산' }),
+    ], CTX)
+    expect(errors).toHaveLength(1)
+    expect(errors[0].message).toContain('담당자')
   })
 
   it('담당자가 비면 미배정으로 두고 경고만 남긴다', () => {

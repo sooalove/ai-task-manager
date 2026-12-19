@@ -1081,10 +1081,67 @@ export function createAppStore(initialRepo: Repository, todayForSeed?: string) {
       },
 
       importData(text) {
+        // 이관 안전 병합 — 계정(구성원·비밀번호)·파트·로그인 상태는 절대 덮지 않는다.
+        // 다른 서버의 백업을 붙여넣어 파트장이 잠기는 사고를 구조적으로 막는다.
         try {
-          const data = importJson(text)
+          const incoming = importJson(text)
+          const cur = get().data
+          // 빈(또는 깨진) 상태의 복구는 전체 반영 — 지킬 계정이 없다
+          if (cur.parts.length === 0) {
+            set({ loadError: false })
+            commit(incoming)
+            return { ok: true }
+          }
+          const partId = cur.currentPartId ?? cur.parts[0].id
+
+          // 담당자는 이름으로 잇는다 (공백 차이 무시) — 못 찾으면 미배정
+          const squash = (x: string) => x.replace(/\s+/g, '')
+          const nameOf = new Map(incoming.members.map((m) => [m.id, m.name]))
+          const byName = new Map(
+            cur.members.filter((m) => m.partId === partId).map((m) => [squash(m.name), m.id]))
+          const mapMember = (id?: ID): ID | undefined =>
+            id ? byName.get(squash(nameOf.get(id) ?? '')) : undefined
+
+          // 같은 id는 갱신, 없으면 추가 — 기존 서버 데이터는 지우지 않는다
+          const upsert = <T extends { id: ID }>(base: T[], add: T[]): T[] => {
+            const map = new Map(base.map((x) => [x.id, x]))
+            for (const x of add) map.set(x.id, x)
+            return [...map.values()]
+          }
+
+          const tasks = incoming.tasks.map((t) => ({
+            ...t, partId, assigneeId: mapMember(t.assigneeId),
+          }))
+          const templates = incoming.templates.map((t) => ({
+            ...t, partId,
+            defaultAssigneeId: mapMember(t.defaultAssigneeId),
+            children: t.children.map((c) => ({ ...c, defaultAssigneeId: mapMember(c.defaultAssigneeId) })),
+          }))
+          const capacityOverrides = incoming.capacityOverrides
+            .map((c) => ({ ...c, partId, memberId: mapMember(c.memberId) }))
+            .filter((c): c is typeof c & { memberId: ID } => Boolean(c.memberId))
+          const feedback = incoming.feedback.map((f) => ({
+            ...f, partId, authorId: mapMember(f.authorId),
+            replies: f.replies.map((r) => ({ ...r, authorId: mapMember(r.authorId) })),
+          }))
+          // 설정은 보존하되, 현재 파트에 없는 속성·기본 양식만 승계 (TASK 속성 배지 유실 방지)
+          const inSet = incoming.settings[0]
+          const settings = cur.settings.map((st) => (st.partId === partId ? {
+            ...st,
+            customFields: st.customFields.length === 0 && (inSet?.customFields?.length ?? 0) > 0
+              ? inSet.customFields : st.customFields,
+            taskDescriptionTemplate: st.taskDescriptionTemplate ?? inSet?.taskDescriptionTemplate,
+          } : st))
+
           set({ loadError: false })
-          commit(data)
+          commit({
+            ...cur,
+            settings,
+            tasks: upsert(cur.tasks, tasks),
+            templates: upsert(cur.templates, templates),
+            capacityOverrides: upsert(cur.capacityOverrides, capacityOverrides),
+            feedback: upsert(cur.feedback, feedback),
+          })
           return { ok: true }
         } catch {
           return { ok: false, error: 'JSON 형식이 올바르지 않습니다.' }

@@ -88,3 +88,8 @@ export const serverSetEmployeeNo = (memberId: string, employeeNo: string) =>
   })
 
 export const fetchMe = () => call<{ memberId: string }>('/api/auth/me')
+
+// ── 서버 백업 (파트장 전용)
+export interface ServerBackup { name: string; kind: string; size: number; mtime: number }
+export const serverBackupNow = () => call<{ file: string }>('/api/backup', { method: 'POST' })
+export const serverListBackups = () => call<{ backups: ServerBackup[] }>('/api/backups')

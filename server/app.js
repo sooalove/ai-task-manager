@@ -1,9 +1,10 @@
 // REST API + 정적 파일 서빙 — 외부 의존성 없이 Node 내장 http만 사용
 import { createServer } from 'node:http'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { extname, join, normalize } from 'node:path'
+import { basename, extname, join, normalize } from 'node:path'
 import {
-  applyOps, checkLogin, createSession, dropOtherSessions, dropSession, dropSessionsOf,
+  applyOps, backupDb, checkLogin, createSession, dropOtherSessions, dropSession, dropSessionsOf,
   employeeNoTaken, getEntity, hasPassword, isEmpty, memberIdForToken, mustChangePassword,
   newId, openDb, purgeExpiredSessions, readState, setPassword, stateVersion,
 } from './db.js'
@@ -49,7 +50,7 @@ const bearer = (req) => {
   return h.startsWith('Bearer ') ? h.slice(7) : null
 }
 
-export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
+export function createApp({ dbFile = ':memory:', staticDir = null, backupDir = null, backupKeep = 14 } = {}) {
   const db = openDb(dbFile)
   purgeExpiredSessions(db)
   const loginGuard = new Map() // memberId → { fails, lockedUntil }
@@ -149,6 +150,29 @@ export function createApp({ dbFile = ':memory:', staticDir = null } = {}) {
 
     // 변경 유무만 확인하는 경량 폴링용 — 전체 상태 전송 없이 버전만
     'GET /api/version': async (_req, res) => json(res, 200, { version: stateVersion(db) }),
+
+    // 수동 백업 — 설정의 [지금 서버 백업]. 파일은 manual- 라벨로 남는다
+    'POST /api/backup': async (_req, res, memberId) => {
+      if (actorOf(memberId)?.role !== 'LEADER') return json(res, 403, { error: '파트장만 백업할 수 있습니다.' })
+      if (!backupDir) return json(res, 400, { error: '백업 폴더가 설정되지 않은 서버입니다.' })
+      const file = backupDb(db, backupDir, backupKeep, 'manual')
+      return json(res, 200, { file: basename(file) })
+    },
+
+    // 백업 목록 — 어떤 파일이 무엇인지 라벨로 알 수 있게
+    'GET /api/backups': async (_req, res, memberId) => {
+      if (actorOf(memberId)?.role !== 'LEADER') return json(res, 403, { error: '파트장만 볼 수 있습니다.' })
+      if (!backupDir || !existsSync(backupDir)) return json(res, 200, { backups: [] })
+      const KIND = { manual: '수동', startup: '기동 전', daily: '자동(24h)' }
+      const backups = readdirSync(backupDir)
+        .filter((f) => f.endsWith('.db'))
+        .map((f) => {
+          const st = statSync(join(backupDir, f))
+          return { name: f, kind: KIND[f.split('-')[0]] ?? '이전', size: st.size, mtime: st.mtimeMs }
+        })
+        .sort((a, b) => b.mtime - a.mtime)
+      return json(res, 200, { backups })
+    },
 
     // 실시간 알림 스트림 — 연결 직후 현재 버전을 알려주고, 변경 때마다 새 버전을 밀어 준다
     'GET /api/events': async (req, res) => {

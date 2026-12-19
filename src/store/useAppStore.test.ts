@@ -860,3 +860,70 @@ describe('게시판 글·답글 수정 (2차 진단 M17)', () => {
     expect(reply.editedAt).toBeDefined()
   })
 })
+
+describe('importData — 업무 데이터만 병합 (이관 사고 방지)', () => {
+  // 다른 서버에서 내보낸 JSON: 파트/구성원 id가 전부 다르다
+  function foreignExport(store: ReturnType<typeof freshStore>['store']) {
+    const base = store.getState().data
+    const 박 = base.members.find((m) => m.name === '박대리')!
+    return JSON.stringify({
+      ...emptyData(),
+      schemaVersion: base.schemaVersion,
+      parts: [{ id: 'OLD-PART', name: '옛파트', createdAt: 'x' }],
+      members: [
+        { id: 'OLD-M1', partId: 'OLD-PART', name: '박대리', role: 'MEMBER' },
+        { id: 'OLD-M2', partId: 'OLD-PART', name: '퇴사자', role: 'MEMBER' },
+      ],
+      settings: [{ ...base.settings[0], partId: 'OLD-PART' }],
+      tasks: [
+        { id: 'T-OLD-1', partId: 'OLD-PART', cycleType: 'SINGLE', title: '이관 작업',
+          assigneeId: 'OLD-M1', startDate: '2026-12-07', endDate: '2026-12-11', status: 'TODO',
+          estimatedHours: 2, progress: 0, checklist: [], createdAt: 'x', updatedAt: 'x' },
+        { id: 'T-OLD-2', partId: 'OLD-PART', cycleType: 'SINGLE', title: '주인 잃은 작업',
+          assigneeId: 'OLD-M2', startDate: '2026-12-07', endDate: '2026-12-11', status: 'TODO',
+          estimatedHours: 1, progress: 0, checklist: [], createdAt: 'x', updatedAt: 'x' },
+      ],
+    })
+  }
+
+  it('구성원·파트·로그인 상태는 절대 덮지 않는다', () => {
+    const { store } = freshStore()
+    const before = store.getState().data
+    const r = store.getState().importData(foreignExport(store))
+    expect(r.ok).toBe(true)
+    const after = store.getState().data
+    expect(after.members).toEqual(before.members) // 계정 보존 — 비밀번호 초기화 사고 방지
+    expect(after.parts).toEqual(before.parts)
+    expect(after.currentPartId).toBe(before.currentPartId)
+    expect(after.loggedInMemberId).toBe(before.loggedInMemberId)
+  })
+
+  it('가져온 TASK는 현재 파트로 들어오고, 담당자는 이름으로 잇는다', () => {
+    const { store } = freshStore()
+    const d = store.getState().data
+    const 박 = d.members.find((m) => m.name === '박대리')!
+    store.getState().importData(foreignExport(store))
+    const after = store.getState().data
+    const t1 = after.tasks.find((t) => t.id === 'T-OLD-1')!
+    expect(t1.partId).toBe(d.currentPartId)
+    expect(t1.assigneeId).toBe(박.id) // 이름 매칭
+    const t2 = after.tasks.find((t) => t.id === 'T-OLD-2')!
+    expect(t2.assigneeId).toBeUndefined() // 못 찾으면 미배정
+  })
+
+  it('두 번 가져와도 중복되지 않는다 (같은 id는 갱신)', () => {
+    const { store } = freshStore()
+    const text = foreignExport(store)
+    store.getState().importData(text)
+    const n1 = store.getState().data.tasks.length
+    store.getState().importData(text)
+    expect(store.getState().data.tasks.length).toBe(n1)
+  })
+
+  it('기존 서버 TASK는 지워지지 않는다', () => {
+    const { store } = freshStore()
+    const before = store.getState().data.tasks.length
+    store.getState().importData(foreignExport(store))
+    expect(store.getState().data.tasks.length).toBe(before + 2)
+  })
+})

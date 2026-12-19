@@ -95,11 +95,15 @@ export function parseBulkRows(rows: Array<Record<string, unknown>>, ctx: BulkCon
     if (endDate < startDate) { fail('마감일이 시작일보다 빠릅니다.'); return }
 
     const assigneeRaw = String(r['담당자'] ?? '').trim()
+    const squash = (x: string) => x.replace(/\s+/g, '') // '박 대리'도 '박대리'로 — 공백 차이 무시
     let assigneeId: ID | undefined
+    let assigneeMissing = false
     if (assigneeRaw) {
-      const member = ctx.members.find((m) => m.name === assigneeRaw || m.employeeNo === assigneeRaw)
-      if (!member) { fail(`담당자를 찾을 수 없습니다: ${assigneeRaw} (이름 또는 사번 6자리)`); return }
-      assigneeId = member.id
+      const member = ctx.members.find((m) =>
+        squash(m.name) === squash(assigneeRaw) || m.employeeNo === assigneeRaw)
+      // 다른 서버에서 내려받은 파일 이관 대비: 모르는 이름이어도 행을 버리지 않는다
+      if (member) assigneeId = member.id
+      else assigneeMissing = true
     }
 
     const cycleRaw = String(r['업무주기'] ?? '').trim()
@@ -122,9 +126,10 @@ export function parseBulkRows(rows: Array<Record<string, unknown>>, ctx: BulkCon
         fail(`상위TASK제목 '${parentTitle}'이 파일 안에 없습니다. 상위 행도 함께 넣어 주세요.`)
         return
       }
-      if (!assigneeId && !taskId) { fail('하위 TASK는 담당자가 필요합니다.'); return }
+      if (!assigneeId && !taskId) { fail('하위 TASK는 담당자가 필요합니다. (이름이 구성원과 일치하는지 확인)'); return }
     }
-    if (!assigneeId) warn('담당자가 없어 미배정으로 등록됩니다.')
+    if (assigneeMissing) warn(`담당자 '${assigneeRaw}'를 구성원에서 찾지 못해 미배정으로 둡니다. 설정 > 파트/구성원에서 이름을 확인하세요.`)
+    else if (!assigneeId) warn('담당자가 없어 미배정으로 등록됩니다.')
 
     const checklist = String(r['체크리스트'] ?? '')
       .split(/[;\n]/)
