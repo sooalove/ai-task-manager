@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from 'react'
+import { useEffect, useState, type DragEvent } from 'react'
 import type { ID, PartSettings } from '../../types'
 import type { TaskView } from '../../domain/progress'
 import { dailyHoursForTask } from '../../domain/workload'
@@ -43,6 +43,17 @@ export function DayPlanner({ leaves, date, todayISO, settings, selectedId, onSel
   onPlace: (id: ID, time: string | null) => void
 }) {
   const [hover, setHover] = useState<string | null>(null)
+  // 현재 시간 선 — 1분마다 자리를 옮긴다 (구글 캘린더식)
+  const [, setMinuteTick] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setMinuteTick((x) => x + 1), 60_000)
+    return () => clearInterval(t)
+  }, [])
+  const now = new Date()
+  const nowHours = now.getHours() + now.getMinutes() / 60
+  const nowY = date === todayISO && nowHours >= START_H && nowHours <= END_H
+    ? (nowHours - START_H) * HOUR_PX
+    : null
 
   // 공휴일 등 분배 대상이 아닌 날에도 총 공수가 아니라 하루 분량으로 그린다
   const blockHours = (v: TaskView) => dailyHoursForTask(v, settings).hoursPerDay
@@ -85,6 +96,12 @@ export function DayPlanner({ leaves, date, todayISO, settings, selectedId, onSel
       {/* 그리드 + 블록 */}
       <div className="relative min-w-0 flex-1 overflow-hidden rounded-ctl border border-line bg-surface"
         style={{ height: (END_H - START_H) * HOUR_PX }}>
+        {nowY !== null && (
+          <div data-testid="now-line" aria-hidden className="pointer-events-none absolute inset-x-0 z-30" style={{ top: nowY }}>
+            <span className="absolute top-[-4px] left-0 h-2.5 w-2.5 rounded-full bg-risk" />
+            <span className="absolute inset-x-0 top-[-1px] h-[2px] bg-risk" />
+          </div>
+        )}
         {SLOTS.map((s) => (
           <div
             key={s}

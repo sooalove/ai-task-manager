@@ -867,3 +867,28 @@ describe('타임라인 색상 범례', () => {
     expect(legend.textContent).toContain('진행률')
   })
 })
+
+describe('시간대 플래너 현재 시간 표시', () => {
+  beforeEach(() => {
+    resetSessionView()
+    useAppStore.setState({ data: makeSeed('2026-12-09'), loadError: false })
+  })
+  afterEach(() => { vi.useRealTimers(); cleanup() })
+
+  it('오늘 일 뷰에는 현재 시각 위치에 빨간 선이 그려진다', () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-09T10:30:00'))
+    render(<MyDashboard />)
+    fireEvent.click(screen.getByRole('button', { name: '일' }))
+    const line = screen.getByTestId('now-line')
+    expect(line.style.top).toBe('120px') // (10.5h − 8h) × 48px
+  })
+
+  it('플래너 시간 범위(08~20시) 밖에서는 선을 그리지 않는다', () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date('2026-12-09T21:30:00'))
+    render(<MyDashboard />)
+    fireEvent.click(screen.getByRole('button', { name: '일' }))
+    expect(screen.queryByTestId('now-line')).toBeNull()
+  })
+})
